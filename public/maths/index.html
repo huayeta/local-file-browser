@@ -129,6 +129,14 @@
   }
   .toolbar input:focus, .toolbar select:focus { border-color: var(--accent); }
   #status { color: var(--muted); margin-left: auto; }
+  .progress-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mini-btn {
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer;
+  }
+  .mini-btn:hover { border-color: var(--accent); color: #fff; }
+  .mini-btn.danger:hover { border-color: #ff6b6b; color: #ff9b9b; }
+  .progress-summary { color: var(--accent); font-size: 13px; margin-top: 6px; }
   .table-wrapper {
     overflow: auto; max-inline-size: 100%;
     container-type: inline-size; border: 1px solid var(--border);
@@ -200,7 +208,12 @@
     <h3>二、使用方法</h3>
     <p>每页顶部标签可直接切换；表格内搜索框、模块/年级/专题/线筛选可组合使用，勾选状态保存在本机浏览器。</p>
   <section>
-    <h3>三、资源来源</h3>
+    <h3>三、进度记录与跨表同步</h3>
+    <p>全站勾选（②③④⑤ 的讲次，以及 ⑧ 的一轮/二轮）统一存成一份 JSON，保存在本机浏览器 localStorage 的 <code>lfb-maths-progress-v2</code>；换设备或清缓存前请先在 ⑧ 里「导出进度」。</p>
+    <p>⑧ 与其它表双向联动：勾「一轮」＝该行课本讲全部标记已做、对应导引讲「兴趣篇+拓展篇」标记已做；勾「二轮」＝对应导引讲「超越篇」标记已做。反之，在 ②③④⑤ 里把某行涉及的讲全部勾满，该行一轮/二轮会自动点亮；撤销其中任意一项则自动熄灭。</p>
+    <p>② 与 ⑤ 指向同一讲（③ 的补漏讲同理），任一处勾选，另一处同步；④ 的兴趣/拓展/超越三档互相独立。</p>
+  <section>
+    <h3>四、资源来源</h3>
     <p>课本目录：L:\学习资料\高思数学\高思竞赛课本详解视频加导引（word 课本 docx）。</p>
     <p>乐乐课堂课题：L:\学习资料\乐乐课堂\281-小学奥数乐乐课堂。</p>
     <p>导引大字版 PDF：L:\学习资料\高思数学\导引大字版群友整理。</p>
@@ -677,6 +690,7 @@
   <header class="sheet-head">
     <h2>⑤ 课本-逐讲目录</h2>
     <p class="lead">按线下 word 课本目录逐讲列出，对照乐乐课堂课题与子专题线。（按线下 word 课本目录重建：262 讲 + 乐乐课堂补充 3 讲；讲名可直接打开对应讲次）</p>
+    <p class="lead-note">最后一列「已做」与 ②③ 的同一讲、⑧ 的一轮联动，全站状态统一保存在本机一份 JSON。</p>
   </header>
   <search class="toolbar">
     <label for="book-search">搜索</label>
@@ -700,13 +714,14 @@
   </search>
   <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="cap-4">
     <table>
-      <caption id="cap-4">⑤ 课本-逐讲目录（讲次 | 课本目录 | 子专题线 | 乐乐课堂目录 | 大专题）</caption>
+      <caption id="cap-4">⑤ 课本-逐讲目录（讲次 | 课本目录 | 子专题线 | 乐乐课堂目录 | 大专题 | 已做）</caption>
       <thead><tr>
         <th scope="col">讲次</th>
         <th scope="col">课本目录</th>
         <th scope="col">子专题线</th>
         <th scope="col">乐乐课堂目录</th>
         <th scope="col">大专题</th>
+        <th scope="col">已做</th>
       </tr></thead>
       <tbody id="book5-tbody"></tbody>
     </table>
@@ -725,19 +740,27 @@
   var parts = [];
   var flushed = {};
   var prevGrade = null;
-  function suppHtml(grade) {
+  var prevVol = null;
+  // 「已做」复选框：g5- 键由页面底部的统一进度模型解析成「册|讲次」，
+  // 与 ②③④ 的同一讲共享状态（统一存在 localStorage: lfb-maths-progress-v2）
+  function tickHtml(vol, key, labelText) {
+    return '<input type="checkbox" class="tick" data-key="g5-' + esc(vol) + '-' + esc(key) +
+      '" aria-label="' + esc(vol) + ' ' + esc(labelText) + ' 已做">';
+  }
+  function suppHtml(grade, vol) {
     return (data.supplements[grade] || []).map(function (s) {
       return '<tr class="data-row supplement" data-grade="' + esc(grade) +
         '" data-topic="乐乐课堂补充" data-line="">' + '<td>' + esc(s.jiang) + '</td><td>—</td>' +
         '<td>—</td>' +
         '<td><a class="topic-link" href="' + esc(s.href) +
         '" title="打开乐乐课堂对应讲次">' + esc(s.label) + '</a></td>' +
-        '<td>乐乐课堂 · 奥数补充</td></tr>';
+        '<td>乐乐课堂 · 奥数补充</td>' +
+        '<td>' + tickHtml(vol || '', '补充' + s.jiang, s.label) + '</td></tr>';
     }).join('');
   }
   data.volumes.forEach(function (v) {
     if (prevGrade && prevGrade !== v.grade && !flushed[prevGrade]) {
-      parts.push(suppHtml(prevGrade));
+      parts.push(suppHtml(prevGrade, prevVol));
       flushed[prevGrade] = true;
     }
     var bar = '◆ ' + esc(v.name);
@@ -747,7 +770,7 @@
       bar = '◆ <a class="bar-link" href="' + href + '" title="打开该册文件夹">' +
         esc(v.name) + '</a>';
     }
-    parts.push('<tr class="section-row"><th colspan="5" scope="rowgroup">' +
+    parts.push('<tr class="section-row"><th colspan="6" scope="rowgroup">' +
       bar + '</th></tr>');
     v.lectures.forEach(function (L) {
       var lele = L.lele.map(function (m) {
@@ -762,11 +785,13 @@
         '" data-topic="' + esc(L.topic) + '" data-line="' + esc(L.line || '') +
         '"><td>' + L.no + '</td><td>' +
         esc(L.name) + '</td><td>' + line + '</td><td>' + (lele || '—') +
-        '</td><td>' + topicCell + '</td></tr>');
+        '</td><td>' + topicCell + '</td>' +
+        '<td>' + tickHtml(v.name, '第' + L.no + '讲', L.name) + '</td></tr>');
     });
     prevGrade = v.grade;
+    prevVol = v.name;
   });
-  if (prevGrade && !flushed[prevGrade]) parts.push(suppHtml(prevGrade));
+  if (prevGrade && !flushed[prevGrade]) parts.push(suppHtml(prevGrade, prevVol));
   tpl.innerHTML = parts.join('');
   tbody.replaceChildren(tpl.content.cloneNode(true));
 })();
@@ -775,6 +800,8 @@
   <header class="sheet-head">
     <h2>⑧ 课本线 ⇄ 导引讲 精准对接表（两轮制）</h2>
     <p class="lead">一轮：学完课本线→做对应导引的兴趣篇+拓展篇；二轮：拓展篇达标后回头做超越篇。（课本讲以 ⑤ word 课本目录为准；导引讲名称点击跳转对应目录并弹窗播放宇神老师《导引》刷题班视频）</p>
+    <p class="lead-note">全站勾选统一存成一份 JSON（localStorage: <code>lfb-maths-progress-v2</code>）：勾「一轮」＝该行课本讲全部标记已做 + 对应导引讲「兴趣篇」「拓展篇」标记已做；勾「二轮」＝对应导引讲「超越篇」标记已做。反过来，②③④⑤ 里把某行涉及的讲全部勾满，这里的一轮/二轮会自动点亮；撤销任意一项会自动熄灭。</p>
+    <p class="progress-summary" id="progress-summary" role="status"></p>
     <p class="lead">备用资源：<a class="bar-link" href="/local/#/1/%E9%AB%98%E6%80%9D%E6%95%B0%E5%AD%A6/%E9%AB%98%E6%80%9D%E7%AB%9E%E8%B5%9B%E8%AF%BE%E6%9C%AC%E8%AF%A6%E8%A7%A3%E8%A7%86%E9%A2%91%E5%8A%A0%E5%AF%BC%E5%BC%95" target="_blank" rel="noopener" title="打开课本+导引全部视频目录">🎬 导引备用视频（课本 + 导引全部）</a> &nbsp; <a class="bar-link" href="/local/#/1/%E9%AB%98%E6%80%9D%E6%95%B0%E5%AD%A6/%E9%AB%98%E6%80%9D%E5%B0%8F%E5%AD%A6%E6%95%B0%E5%AD%A6pdf%E8%AE%B2%E4%B9%89-%E8%AF%BE%E6%9C%AC3-6" target="_blank" rel="noopener" title="打开 3-6 年级课本 PDF 讲义目录">📄 课本PDF讲义（3-6年级）</a></p>
   </header>
   <div class="toolbar">
@@ -818,11 +845,17 @@
 <option value="推理线">推理线</option>
 <option value="策略与杂题线">策略与杂题线</option>
     </select>
+    <span class="progress-tools">
+      <button type="button" class="mini-btn" id="progress-export" title="把当前全部勾选导出为一个 JSON 文件">⬇ 导出进度</button>
+      <button type="button" class="mini-btn" id="progress-import" title="从导出的 JSON 文件恢复勾选">⬆ 导入</button>
+      <button type="button" class="mini-btn danger" id="progress-reset" title="清空全部勾选进度">🗑 清空</button>
+      <input type="file" id="progress-file" accept="application/json,.json" hidden>
+    </span>
     <span id="status" role="status"></span>
   </div>
   <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="cap-7">
     <table id="plan-table">
-      <caption id="cap-7">课本线与导引讲对接明细；勾选框记录一轮/二轮完成情况，保存在本机浏览器</caption>
+      <caption id="cap-7">课本线与导引讲对接明细；一轮/二轮勾选会自动同步 ②③④⑤ 对应讲的状态，进度保存在本机单一 JSON</caption>
       <thead><tr><th scope="col">模块</th><th scope="col">课本站（线）</th><th scope="col">课本讲（低→高）</th><th scope="col">对应导引讲（点击播放宇神老师视频）</th><th scope="col">备注 / 校正</th><th scope="col">一轮</th><th scope="col">二轮</th></tr></thead>
       <tbody>
 <tr class="data-row" data-module="应用题" data-line="和差倍线" data-row="0-0"><td>应用题</td><td>和差倍线</td><td><a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E4%BA%8C%E5%B9%B4%E7%BA%A7/02%E3%80%90%E4%BA%8C%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-107%E9%9B%86/13.%E7%A7%BB%E5%8A%A8%E5%87%91%E5%80%8D%EF%BC%884%EF%BC%89" title="打开对应乐乐课堂讲次">二上册第13讲</a> 移动凑倍 → <a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E4%BA%8C%E5%B9%B4%E7%BA%A7/02%E3%80%90%E4%BA%8C%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-107%E9%9B%86/39.%E5%92%8C%E5%B7%AE%E5%80%8D%E9%97%AE%E9%A2%98%E5%85%A5%E9%97%A8%EF%BC%882%EF%BC%89" title="打开对应乐乐课堂讲次">二下册第18讲</a> 和差倍问题入门 → <a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E4%B8%89%E5%B9%B4%E7%BA%A7/03%E3%80%90%E4%B8%89%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-119%E9%9B%86/3%E7%A7%BB%E5%A4%9A%E8%A1%A5%E5%B0%91%E4%B8%8E%E7%AD%89%E9%87%8F%E6%8D%A2%EF%BC%884%EF%BC%89" title="打开对应乐乐课堂讲次">三上册第3讲</a> 移多补少与等量代换 → <a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E4%B8%89%E5%B9%B4%E7%BA%A7/03%E3%80%90%E4%B8%89%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-119%E9%9B%86/7%E5%92%8C%E5%80%8D%E4%B8%8E%E5%92%8C%E5%B7%AE%EF%BC%882%EF%BC%89" title="打开对应乐乐课堂讲次">三上册第7讲</a> 和倍与和差 → <a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E4%B8%89%E5%B9%B4%E7%BA%A7/03%E3%80%90%E4%B8%89%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-119%E9%9B%86/12%E5%B7%AE%E5%80%8D%EF%BC%882%EF%BC%89" title="打开对应乐乐课堂讲次">三上册第12讲</a> 差倍 → <a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E4%B8%89%E5%B9%B4%E7%BA%A7/03%E3%80%90%E4%B8%89%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-119%E9%9B%86/13%E5%A4%9A%E4%B8%AA%E5%AF%B9%E8%B1%A1%E5%92%8C%E5%B7%AE%E5%80%8D%283%29" title="打开对应乐乐课堂讲次">三上册第13讲</a> 多个对象和差倍 → <a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E4%B8%89%E5%B9%B4%E7%BA%A7/03%E3%80%90%E4%B8%89%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-119%E9%9B%86/24%E5%92%8C%E5%B7%AE%E5%80%8D%E4%B8%AD%E7%9A%84%E9%9A%90%E8%97%8F%E6%9D%A1%E4%BB%B6%282%29" title="打开对应乐乐课堂讲次">三下册第1讲</a> 和差倍中的隐藏条件 → <a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E4%B8%89%E5%B9%B4%E7%BA%A7/03%E3%80%90%E4%B8%89%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-119%E9%9B%86/25%E5%A4%8D%E6%9D%82%E5%92%8C%E5%B7%AE%E5%80%8D%283%29" title="打开对应乐乐课堂讲次">三下册第2讲</a> 复杂和差倍 → <a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E5%9B%9B%E5%B9%B4%E7%BA%A7/04%E3%80%90%E5%9B%9B%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-134%E9%9B%86/2%E5%92%8C%E5%B7%AE%E5%80%8D%E4%B8%AD%E7%9A%84%E5%88%86%E7%BB%84%E6%AF%94%E8%BE%83%EF%BC%882%EF%BC%89" title="打开对应乐乐课堂讲次">四上册第2讲</a> 和差倍中的分组比较 → <a class="topic-link" href="/local/#/1/%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/281-%E5%B0%8F%E5%AD%A6%E5%A5%A5%E6%95%B0%E4%B9%90%E4%B9%90%E8%AF%BE%E5%A0%82/%E5%9B%9B%E5%B9%B4%E7%BA%A7/04%E3%80%90%E5%9B%9B%E5%B9%B4%E7%BA%A7%E5%A5%A5%E6%95%B0%E3%80%91-134%E9%9B%86/13%E5%8F%98%E5%80%8D%E9%97%AE%E9%A2%98%EF%BC%883%EF%BC%89" title="打开对应乐乐课堂讲次">四上册第13讲</a> 变倍问题</td><td><a class="guide-link" href="/local/#/1/%E9%AB%98%E6%80%9D%E6%95%B0%E5%AD%A6/01.3-6%E5%B9%B4%E7%BA%A7%E6%95%B0%E5%AD%A6%E3%80%8A%E9%AB%98%E6%80%9D%E5%AF%BC%E5%BC%95%E3%80%8B%E5%AE%87%E7%A5%9E%E8%80%81%E5%B8%88%E5%88%B7%E9%A2%98%E7%8F%AD/03.%E3%80%90%E4%B8%89%E5%B9%B4%E7%BA%A7%E3%80%91%E5%AE%87%E7%A5%9E%E8%80%81%E5%B8%88%E3%80%8A%E5%AF%BC%E5%BC%95%E3%80%8B%E5%88%B7%E9%A2%98%E7%8F%AD?play=%E7%AC%AC5%E8%AE%B2%20%E5%92%8C%E5%B7%AE%E5%80%8D%E9%97%AE%E9%A2%98%E4%B8%80.mp4" title="播放宇神老师《导引》刷题班视频" target="_blank" rel="noopener">▶ 三年级第5讲</a> 和差倍问题一；<a class="guide-link" href="/local/#/1/%E9%AB%98%E6%80%9D%E6%95%B0%E5%AD%A6/01.3-6%E5%B9%B4%E7%BA%A7%E6%95%B0%E5%AD%A6%E3%80%8A%E9%AB%98%E6%80%9D%E5%AF%BC%E5%BC%95%E3%80%8B%E5%AE%87%E7%A5%9E%E8%80%81%E5%B8%88%E5%88%B7%E9%A2%98%E7%8F%AD/03.%E3%80%90%E4%B8%89%E5%B9%B4%E7%BA%A7%E3%80%91%E5%AE%87%E7%A5%9E%E8%80%81%E5%B8%88%E3%80%8A%E5%AF%BC%E5%BC%95%E3%80%8B%E5%88%B7%E9%A2%98%E7%8F%AD?play=%E7%AC%AC15%E8%AE%B2%20%E5%92%8C%E5%B7%AE%E5%80%8D%E9%97%AE%E9%A2%98%E4%BA%8C.mp4" title="播放宇神老师《导引》刷题班视频" target="_blank" rel="noopener">▶ 三年级第15讲</a> 和差倍问题二；<a class="guide-link" href="/local/#/1/%E9%AB%98%E6%80%9D%E6%95%B0%E5%AD%A6/01.3-6%E5%B9%B4%E7%BA%A7%E6%95%B0%E5%AD%A6%E3%80%8A%E9%AB%98%E6%80%9D%E5%AF%BC%E5%BC%95%E3%80%8B%E5%AE%87%E7%A5%9E%E8%80%81%E5%B8%88%E5%88%B7%E9%A2%98%E7%8F%AD/04.%E3%80%90%E5%9B%9B%E5%B9%B4%E7%BA%A7%E3%80%91%E5%AE%87%E7%A5%9E%E8%80%81%E5%B8%88%E3%80%8A%E5%AF%BC%E5%BC%95%E3%80%8B%E5%88%B7%E9%A2%98%E7%8F%AD?play=%E7%AC%AC8%E8%AE%B2%20%E5%92%8C%E5%B7%AE%E5%80%8D%E9%97%AE%E9%A2%98%E4%B8%89.mp4" title="播放宇神老师《导引》刷题班视频" target="_blank" rel="noopener">▶ 四年级第8讲</a> 和差倍问题三</td><td class="note">五年级导引第11讲《和差倍分问题》含分数，留到五年级分数应用题再做</td><td class="check"><input type="checkbox" class="round" data-round="1" aria-label="和差倍线：一轮兴趣+拓展完成"></td><td class="check"><input type="checkbox" class="round" data-round="2" aria-label="和差倍线：二轮超越篇完成"></td></tr>
@@ -1003,32 +1036,6 @@
   }
   Array.prototype.forEach.call(document.querySelectorAll('.tablist'), initTablist);
 
-  // 第 8 表勾选进度（沿用原有 key，保留用户已保存状态）
-  var OLD_KEY = 'lfb-gaosi-mapping-v1';
-  var oldState = {};
-  try { oldState = JSON.parse(localStorage.getItem(OLD_KEY) || '{}') || {}; } catch (e) {}
-  Array.prototype.forEach.call(document.querySelectorAll('input.round'), function (box) {
-    var id = box.closest('tr').dataset.row + '-' + box.dataset.round;
-    box.checked = !!oldState[id];
-    box.addEventListener('change', function () {
-      oldState[id] = box.checked;
-      try { localStorage.setItem(OLD_KEY, JSON.stringify(oldState)); } catch (e) {}
-    });
-  });
-
-  // 其余工作表勾选进度
-  var NEW_KEY = 'lfb-gaosi-all-v1';
-  var newState = {};
-  try { newState = JSON.parse(localStorage.getItem(NEW_KEY) || '{}') || {}; } catch (e) {}
-  Array.prototype.forEach.call(document.querySelectorAll('input.tick'), function (box) {
-    var id = box.dataset.key;
-    box.checked = !!newState[id];
-    box.addEventListener('change', function () {
-      newState[id] = box.checked;
-      try { localStorage.setItem(NEW_KEY, JSON.stringify(newState)); } catch (e) {}
-    });
-  });
-
   // 第 8 表的筛选：关键词 / 模块 / 课本站线
   var panel = document.getElementById('panel-7');
   var filter = panel.querySelector('#filter');
@@ -1131,13 +1138,301 @@
       }
     });
     if (cur && !has) cur.hidden = true;
-    bkStatus.textContent = '显示 ' + count + ' / ' + bkRows.length + ' 条';
+    var done = 0;
+    bkRows.forEach(function (row) {
+      var k = row.dataset.pkey;
+      if (!row.hidden && k && pBookDone(k)) done++;
+    });
+    bkStatus.textContent = '显示 ' + count + ' / ' + bkRows.length + ' 条 · 其中已做 ' + done + ' 条';
   }
   bkSearch.addEventListener('input', applyBk);
   bkGrade.addEventListener('change', applyBk);
   bkTopic.addEventListener('change', applyBk);
   bkLine.addEventListener('change', applyBk);
   applyBk();
+
+  // ============================================================
+  // 统一进度模型：整站勾选只存一份 JSON，⑧ 的一轮/二轮是派生状态
+  //   localStorage['lfb-maths-progress-v2'] = {
+  //     version: 2, updatedAt: '...',
+  //     book:  { '二年级上册|13': true },                      // 课本讲已做（②③⑤ 共用一个键）
+  //     guide: { '三年级|5': { i: true, e: true, b: true } }   // 导引讲：i 兴趣 / e 拓展 / b 超越
+  //   }
+  //   一轮 = 该行课本讲全部已做 且 该行导引讲「兴趣+拓展」全部已做
+  //   二轮 = 该行导引讲「超越篇」全部已做
+  // ============================================================
+  var PKEY = 'lfb-maths-progress-v2';
+  var pStore = { version: 2, updatedAt: null, book: {}, guide: {} };
+  var pBookBoxes = {}, pGuideBoxes = {}, pRows8 = [];
+  var pSlotOf = { '1': 'i', '2': 'e', '3': 'b' };
+
+  function pBookDone(k) { return !!pStore.book[k]; }
+  function pGuide(k) { return pStore.guide[k] || {}; }
+  function pSetBook(k, on) { if (on) pStore.book[k] = true; else delete pStore.book[k]; }
+  function pSetGuide(k, slot, on) {
+    var g = pStore.guide[k] || (pStore.guide[k] = {});
+    if (on) g[slot] = true; else delete g[slot];
+    if (!g.i && !g.e && !g.b) delete pStore.guide[k];
+  }
+
+  function pLoad() {
+    try {
+      var raw = localStorage.getItem(PKEY);
+      if (!raw) return;
+      var o = JSON.parse(raw);
+      if (o && o.version === 2) {
+        pStore.book = o.book || {};
+        pStore.guide = o.guide || {};
+        pStore.updatedAt = o.updatedAt || null;
+      }
+    } catch (e) {}
+  }
+  function pSave() {
+    pStore.updatedAt = new Date().toISOString();
+    try { localStorage.setItem(PKEY, JSON.stringify(pStore)); } catch (e) {}
+  }
+
+  function pParseBookText(t) {
+    var m = /^\s*([一二三四五六])([上下])册?第(\d+)讲/.exec(String(t));
+    return m ? m[1] + '年级' + m[2] + '册' + '|' + (+m[3]) : null;
+  }
+  function pParseGuideText(t) {
+    var m = /([一二三四五六])年级第(\d+)讲/.exec(String(t));
+    return m ? m[1] + '年级' + '|' + (+m[2]) : null;
+  }
+
+  // 索引全部 tick 复选框：g1-/g2-/g5-第n讲 → 课本讲；g3-年级-讲-档 → 导引讲；g5-补充 → 独立课本讲
+  function pCollectBoxes() {
+    Array.prototype.forEach.call(document.querySelectorAll('input.tick'), function (box) {
+      var k = box.dataset.key || '', m, key, rec;
+      if ((m = /^g[12]-(.+)-(\d+)$/.exec(k)) || (m = /^g5-(.+)-第(\d+)讲$/.exec(k))) {
+        key = m[1] + '|' + m[2];
+        (pBookBoxes[key] = pBookBoxes[key] || []).push(box);
+        box.dataset.pkind = 'book';
+        box.dataset.pkey = key;
+        if (box.closest('tr')) box.closest('tr').dataset.pkey = key;
+      } else if ((m = /^g3-(.+)-(\d+)-([123])$/.exec(k))) {
+        key = m[1] + '|' + m[2];
+        rec = pGuideBoxes[key] = pGuideBoxes[key] || { i: [], e: [], b: [] };
+        rec[pSlotOf[m[3]]].push(box);
+        box.dataset.pkind = 'guide';
+        box.dataset.pkey = key;
+        box.dataset.pslot = pSlotOf[m[3]];
+      } else if ((m = /^g5-(.+)-补充(\d+)$/.exec(k))) {
+        key = m[1] + '|补' + m[2];
+        (pBookBoxes[key] = pBookBoxes[key] || []).push(box);
+        box.dataset.pkind = 'book';
+        box.dataset.pkey = key;
+        if (box.closest('tr')) box.closest('tr').dataset.pkey = key;
+      }
+    });
+  }
+
+  // 解析 ⑧ 每行引用的课本讲 / 导引讲
+  function pCollectRows() {
+    var table = document.getElementById('plan-table');
+    if (!table) return;
+    Array.prototype.forEach.call(table.querySelectorAll('tbody tr.data-row'), function (tr) {
+      var cells = tr.cells;
+      if (!cells || cells.length < 5) return;
+      var books = [], guides = [];
+      Array.prototype.forEach.call(cells[2].querySelectorAll('a'), function (a) {
+        var k = pParseBookText(a.textContent);
+        if (k) books.push(k);
+      });
+      Array.prototype.forEach.call(cells[3].querySelectorAll('a'), function (a) {
+        var k = pParseGuideText(a.textContent);
+        if (k) guides.push(k);
+      });
+      var r1 = null, r2 = null;
+      Array.prototype.forEach.call(tr.querySelectorAll('input.round'), function (b) {
+        if (b.dataset.round === '1') r1 = b;
+        else if (b.dataset.round === '2') r2 = b;
+      });
+      pRows8.push({ tr: tr, rid: tr.dataset.row, books: books, guides: guides, r1: r1, r2: r2 });
+    });
+  }
+
+  function pRenderLeaves() {
+    Object.keys(pBookBoxes).forEach(function (k) {
+      var on = pBookDone(k);
+      pBookBoxes[k].forEach(function (b) { b.checked = on; });
+    });
+    Object.keys(pGuideBoxes).forEach(function (k) {
+      var g = pGuide(k);
+      ['i', 'e', 'b'].forEach(function (slot) {
+        var on = !!g[slot];
+        (pGuideBoxes[k][slot] || []).forEach(function (b) { b.checked = on; });
+      });
+    });
+  }
+
+  function pRowState(r) {
+    var doneBooks = r.books.filter(pBookDone).length;
+    var ieDone = r.guides.filter(function (k) { var g = pGuide(k); return !!(g.i && g.e); }).length;
+    var bDone = r.guides.filter(function (k) { return !!pGuide(k).b; }).length;
+    return {
+      doneBooks: doneBooks, totalBooks: r.books.length,
+      ieDone: ieDone, bDone: bDone, totalGuides: r.guides.length,
+      r1: (r.books.length + r.guides.length) > 0 && doneBooks === r.books.length && ieDone === r.guides.length,
+      r2: r.guides.length > 0 && bDone === r.guides.length
+    };
+  }
+
+  function pRenderRounds() {
+    var r1on = 0, r2on = 0;
+    pRows8.forEach(function (r) {
+      var st = pRowState(r);
+      if (st.r1) r1on++;
+      if (st.r2) r2on++;
+      if (r.r1) {
+        r.r1.checked = st.r1;
+        r.r1.setAttribute('aria-label', '一轮：课本讲 ' + st.doneBooks + '/' + st.totalBooks + '，导引兴趣+拓展 ' + st.ieDone + '/' + st.totalGuides);
+        r.r1.title = r.r1.getAttribute('aria-label');
+      }
+      if (r.r2) {
+        r.r2.disabled = st.totalGuides === 0;
+        r.r2.checked = st.r2;
+        r.r2.title = st.totalGuides === 0
+          ? '该课本站线暂无对应导引讲，二轮不适用'
+          : '二轮（超越篇）：' + st.bDone + '/' + st.totalGuides;
+      }
+    });
+    var sum = document.getElementById('progress-summary');
+    if (sum) {
+      var bookKeys = Object.keys(pBookBoxes).filter(function (k) { return k.indexOf('|补') === -1; });
+      var booksDone = bookKeys.filter(pBookDone).length;
+      var guideKeys = Object.keys(pGuideBoxes);
+      var guidesAll = guideKeys.filter(function (k) { var g = pGuide(k); return !!(g.i && g.e && g.b); }).length;
+      sum.textContent = '已做课本讲 ' + booksDone + ' / ' + bookKeys.length +
+        ' · 导引三档全过 ' + guidesAll + ' / ' + guideKeys.length +
+        ' · 一轮完成 ' + r1on + ' / ' + pRows8.length + ' 行' +
+        ' · 二轮完成 ' + r2on + ' 行';
+    }
+  }
+
+  function pCommit() {
+    pSave();
+    pRenderLeaves();
+    pRenderRounds();
+    applyBk();
+    apply();
+  }
+
+  function pOnTick(ev) {
+    var box = ev.currentTarget;
+    var key = box.dataset.pkey;
+    if (!key) return;
+    if (box.dataset.pkind === 'book') pSetBook(key, box.checked);
+    else if (box.dataset.pkind === 'guide') pSetGuide(key, box.dataset.pslot, box.checked);
+    else return;
+    pCommit();
+  }
+
+  function pOnRound(ev) {
+    var box = ev.currentTarget;
+    var tr = box.closest('tr'), r = null, i;
+    for (i = 0; i < pRows8.length; i++) if (pRows8[i].tr === tr) { r = pRows8[i]; break; }
+    if (!r || (r.r2 && r.r2.disabled)) return;
+    var on = box.checked;
+    if (box.dataset.round === '1') {
+      r.books.forEach(function (k) { pSetBook(k, on); });
+      r.guides.forEach(function (k) { pSetGuide(k, 'i', on); pSetGuide(k, 'e', on); });
+    } else {
+      r.guides.forEach(function (k) { pSetGuide(k, 'b', on); });
+    }
+    pCommit();
+  }
+
+  pLoad();
+  pCollectBoxes();
+  pCollectRows();
+  Object.keys(pBookBoxes).forEach(function (k) {
+    pBookBoxes[k].forEach(function (b) { b.addEventListener('change', pOnTick); });
+  });
+  Object.keys(pGuideBoxes).forEach(function (k) {
+    ['i', 'e', 'b'].forEach(function (slot) {
+      (pGuideBoxes[k][slot] || []).forEach(function (b) { b.addEventListener('change', pOnTick); });
+    });
+  });
+  pRows8.forEach(function (r) {
+    if (r.r1) r.r1.addEventListener('change', pOnRound);
+    if (r.r2) r.r2.addEventListener('change', pOnRound);
+  });
+  pRenderLeaves();
+  pRenderRounds();
+  applyBk();
+
+  // 导出 / 导入 / 清空
+  (function () {
+    var ex = document.getElementById('progress-export');
+    var im = document.getElementById('progress-import');
+    var file = document.getElementById('progress-file');
+    var rs = document.getElementById('progress-reset');
+    if (ex) ex.addEventListener('click', function () {
+      var blob = new Blob([JSON.stringify(pStore, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'maths-progress-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    });
+    if (im && file) {
+      im.addEventListener('click', function () { file.click(); });
+      file.addEventListener('change', function () {
+        var f = file.files && file.files[0];
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          var msg;
+          try {
+            var o = JSON.parse(String(reader.result));
+            if (!o || o.version !== 2 || typeof o.book !== 'object' || typeof o.guide !== 'object') {
+              throw new Error('不是本页导出的进度 JSON（version 2）');
+            }
+            pStore.book = o.book || {};
+            pStore.guide = o.guide || {};
+            pCommit();
+            msg = '已导入：课本讲 ' + Object.keys(pStore.book).length + ' 条，导引讲 ' + Object.keys(pStore.guide).length + ' 讲';
+          } catch (err) {
+            msg = '导入失败：' + err.message;
+          }
+          file.value = '';
+          alert(msg);
+        };
+        reader.readAsText(f, 'utf-8');
+      });
+    }
+    if (rs) rs.addEventListener('click', function () {
+      if (!confirm('清空全部勾选进度（含 ②③④⑤ 与 ⑧ 的轮次）？此操作不可撤销。')) return;
+      pStore.book = {};
+      pStore.guide = {};
+      pCommit();
+    });
+  })();
+
+  // 便于调试/自动化检查
+  window.MATHS_PROGRESS = {
+    snapshot: function () { return JSON.parse(JSON.stringify(pStore)); },
+    replace: function (o) { pStore.book = (o && o.book) || {}; pStore.guide = (o && o.guide) || {}; pCommit(); },
+    stats: function () {
+      return {
+        bookBoxes: Object.keys(pBookBoxes).length,
+        guideBoxes: Object.keys(pGuideBoxes).length,
+        rows: pRows8.length,
+        rowsWithGuides: pRows8.filter(function (r) { return r.guides.length > 0; }).length
+      };
+    },
+    rows: function () {
+      return pRows8.map(function (r) {
+        var st = pRowState(r);
+        return { rid: r.rid, books: r.books, guides: r.guides, r1: st.r1, r2: st.r2 };
+      });
+    }
+  };
 })();
 
 </script>
