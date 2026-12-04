@@ -20,7 +20,7 @@
 |---|---|
 | `GET /` 或 `/index.html` | 前端页面 |
 | `GET /api/roots` | 根目录列表 + 快捷访问 + 前端配置 |
-| `GET /api/reload` | 手动重载 config.json（与自动热重载等效） |
+| `GET /api/reload` | 手动重载 config.json 与 public/index.html（与自动热重载等效） |
 | `GET /api/list` | 列目录 |
 | `GET /api/search` | 递归搜索（可单根 / 全部根） |
 | `GET /api/search-stream` | 流式递归搜索（NDJSON，边搜边出） |
@@ -71,10 +71,10 @@
 
 ## 3. `GET /api/reload`
 
-手动重载 `config.json`（与自动热重载等效，成功会清空目录/文件缓存）。
+手动重载 `config.json` **和 `public/index.html`**（与自动热重载等效，成功会清空目录/文件缓存）。
 
-**响应**：
-- `200 OK`：`{ "ok": true, "message": "配置已重载，当前 N 个根目录" }`
+页面是启动时读入内存的，所以改完前端不用重启服务——调一次本接口即可让 `/` 返回新版（ETag 随之变化，浏览器下次请求就能拿到）。**响应**：
+- `200 OK`：`{ "ok": true, "message": "配置与页面已重载，当前 N 个根目录" }`
 - `500`：`{ "ok": false, "error": "配置重载失败，请检查 config.json（服务保留旧配置）" }`
 
 ---

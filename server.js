@@ -53,9 +53,24 @@ const STAT_CACHE_TTL_MS = 5000; // 文件属性缓存 5 秒
 const STAT_CACHE_MAX = 5000;
 const statCache = new Map();    // key: 绝对路径 → { size, isDir, cachedAt }
 
-const INDEX_HTML = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
+let INDEX_HTML = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
 // 页面 ETag：内容 hash，配合 304 协商缓存——浏览器每次都验证，改动后立即拿到新版，未改动则 304 不传 body
-const INDEX_ETAG = '"' + require('crypto').createHash('md5').update(INDEX_HTML).digest('hex') + '"';
+function computeIndexEtag() {
+  return '"' + require('crypto').createHash('md5').update(INDEX_HTML).digest('hex') + '"';
+}
+let INDEX_ETAG = computeIndexEtag();
+
+// 重新读入 public/index.html（改完前端不用重启服务，调用 /api/reload 即可生效）
+function reloadIndexHtml() {
+  try {
+    INDEX_HTML = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
+    INDEX_ETAG = computeIndexEtag();
+    return true;
+  } catch (e) {
+    console.error(`❌ 页面重载失败（保留旧页面）: ${e.message}`);
+    return false;
+  }
+}
 
 // 带缓存的文件 stat（供 /file 使用）
 function statCached(full) {
@@ -98,6 +113,7 @@ function reloadConfig() {
     CONFIG = cfg;
     listCache.clear();
     statCache.clear();
+    reloadIndexHtml();
     console.log(`🔄 配置已热重载: ${CONFIG.roots.length} 个根目录 (${new Date().toLocaleTimeString()})`);
     return true;
   } catch (e) {
@@ -1681,7 +1697,7 @@ const server = http.createServer((req, res) => {
     } else if (p === '/api/reload') {
       const ok = reloadConfig();
       sendJson(res, ok ? 200 : 500, ok
-        ? { ok: true, message: `配置已重载，当前 ${CONFIG.roots.length} 个根目录` }
+        ? { ok: true, message: `配置与页面已重载，当前 ${CONFIG.roots.length} 个根目录` }
         : { ok: false, error: '配置重载失败，请检查 config.json（服务保留旧配置）' });
     } else if (p === '/api/maths-progress') {
       // 高思清单页进度备份：GET 拉取，PUT/POST 覆盖（原子写入 data/maths-progress.json）
