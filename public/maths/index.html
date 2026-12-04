@@ -129,6 +129,7 @@
   }
   .toolbar input:focus, .toolbar select:focus { border-color: var(--accent); }
   #status { color: var(--muted); margin-left: auto; }
+  #cat-status, #book-status, #guide-status { color: var(--muted); margin-left: auto; }
   .progress-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .mini-btn {
     background: var(--panel2); border: 1px solid var(--border); color: var(--text);
@@ -140,6 +141,14 @@
   .sync-status { font-size: 12px; color: var(--muted); margin-top: 4px; }
   .sync-status.ok { color: #7fd68a; }
   .sync-status.err { color: #ff9b9b; }
+  /* ④⑤ 的「已做」状态：行底色 + 状态徽章 + 分组进度 */
+  .done-cell { white-space: nowrap; }
+  .done-cell input.tick { vertical-align: middle; }
+  .done-mark { display: inline-flex; align-items: center; margin-left: 8px; vertical-align: middle; }
+  tr.data-row.is-done > td { background: rgba(81, 207, 102, .07); }
+  tr.data-row.is-done > td:first-child { box-shadow: inset 3px 0 0 rgba(81, 207, 102, .5); }
+  .grp-done { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .grp-done.all { color: #69e08a; }
   .table-wrapper {
     overflow: auto; max-inline-size: 100%;
     container-type: inline-size; border: 1px solid var(--border);
@@ -200,26 +209,35 @@
   </header>
   <section>
     <h3>一、页面结构</h3>
-    <p>② 课本·模块化目录：按 模块 → 线 → 由低到高 组织课本讲次。</p>
-    <p>③ 课本·补漏讲：未纳入任何子专题线的讲次（基础/趣味/综合），按册分组。</p>
-    <p>④ 导引·逐讲目录：3-6 年级导引逐讲目录，点击讲名打开对应大字版 PDF。</p>
-    <p>⑤ 课本-逐讲目录：按线下 word 课本目录重建，课本目录/子专题线/乐乐课堂目录/大专题一览。</p>
-    <p>⑧ 课本⇄导引对接表：课本线与导引讲精准对接，两轮制。</p>
-    <p>⑨ 导引覆盖检查：导引讲是否已对接、建议补做或可跳过。</p>
-    <p>⑫ 线下 ↔ 线上资源总对照：线下文件夹/PDF 及对应状态。</p>
+    <p>② 课本·模块化目录（229 讲）：按 模块 → 线 → 由低到高 组织；顶部可按 关键词 / 模块 / 专题 筛选，讲名点开乐乐课堂对应文件夹。</p>
+    <p>③ 课本·补漏讲（33 讲）：未纳入任何子专题线的讲次（基础/趣味/综合），按册分组，无筛选器，讲名同样点开乐乐课堂文件夹。</p>
+    <p>④ 导引·逐讲目录（3-6 年级 94 讲）：三年级 23 / 四年级 24 / 五年级 24 / 六年级 23；顶部可按年级筛选、按讲名或讲次搜索，讲名直接打开对应大字版 PDF，分组标题打开该年级导引文件夹。行尾「状态」列显示该讲三档进度（未开始 / x/3 进行中 / 3/3 全过），全过时整行变绿，分组标题后显示该组「三档全过 x/23」。</p>
+    <p>⑤ 课本-逐讲目录（12 册 262 讲 + 乐乐课堂补充 3 讲）：按线下 word 课本目录重建，列为 讲次 / 课本目录 / 子专题线 / 乐乐课堂目录 / 大专题 / 已做；顶部可按 关键词 / 年级 / 专题 / 子专题线 筛选。「已做」列带 ✅已做 / ○未做 徽章，已做的行整行变绿，分组标题后显示该组「已做 x/21」。</p>
+    <p>⑧ 课本⇄导引对接表（25 行）：课本线与导引讲精准对接，两轮制；可按 关键词 / 模块 / 课本站线 筛选，另有导出、导入、清空三个进度按钮与云备份状态行。</p>
+    <p>⑨ 导引覆盖检查（94 讲）：逐讲核对导引是否已对接课本线，给出补做或可跳过建议，讲名可点开 PDF。</p>
+    <p>⑫ 线下 ↔ 线上资源总对照：三个子标签——乐乐课堂·奥数文件夹（243）、导引大字版·PDF（101）、对应状态。</p>
   <section>
     <h3>二、使用方法</h3>
-    <p>每页顶部标签可直接切换；表格内搜索框、模块/年级/专题/线筛选可组合使用，勾选状态保存在本机浏览器。</p>
+    <p>顶部标签直接点切。同一张表里的多个筛选条件是「同时满足」（AND）：搜索为不区分大小写的包含匹配、输入即生效，右侧状态会实时显示「显示 N / 总数」。</p>
+    <p>点讲名/课名即打开对应资源：②③⑤ 的乐乐课堂链接进入对应讲次文件夹；④⑨ 的 PDF 直接打开大字版讲义；⑧ 的导引讲跳到对应目录并自动弹窗播放宇神老师刷题班视频。</p>
+    <p>每行右侧的复选框点一下即保存（本机 + 服务器），不需要手动保存。</p>
   <section>
     <h3>三、进度记录与跨表同步</h3>
     <p>全站勾选（②③④⑤ 的讲次，以及 ⑧ 的一轮/二轮）统一存成一份 JSON，保存在本机浏览器 localStorage 的 <code>lfb-maths-progress-v2</code>；同时自动备份到服务器 <code>data/maths-progress.json</code>——打开页面会先跟服务器对账（谁新用谁），之后每次勾选都会自动推送备份，换浏览器或清缓存后打开即恢复。</p>
     <p>⑧ 与其它表双向联动：勾「一轮」＝该行课本讲全部标记已做、对应导引讲「兴趣篇+拓展篇」标记已做；勾「二轮」＝对应导引讲「超越篇」标记已做。反之，在 ②③④⑤ 里把某行涉及的讲全部勾满，该行一轮/二轮会自动点亮；撤销其中任意一项则自动熄灭。</p>
     <p>② 与 ⑤ 指向同一讲（③ 的补漏讲同理），任一处勾选，另一处同步；④ 的兴趣/拓展/超越三档互相独立。</p>
   <section>
-    <h3>四、资源来源</h3>
+    <h3>四、直达链接（可收藏 / 分享）</h3>
+    <p>文件夹：<code>/local/#/根序号/相对路径</code>，例如各表的分组标题。</p>
+    <p>文件：<code>/local/#/根序号/所在目录?open=文件名</code>——进目录后按类型自动打开：视频/音频进播放器、PDF 进阅读浮层、图片/文本/docx 与点击行为一致、zip/rar 等不可预览格式弹出「是否下载」对话框。</p>
+    <p>搜索结果：<code>/local/#s/根序号/关键词</code>，可把某次搜索直接收藏。</p>
+    <p>根序号对应 config.json 里 roots 的顺序（从 0 起算），本页所有资源都在 <code>1</code> = L:\学习资料 下。</p>
+  <section>
+    <h3>五、资源来源</h3>
     <p>课本目录：L:\学习资料\高思数学\高思竞赛课本详解视频加导引（word 课本 docx）。</p>
     <p>乐乐课堂课题：L:\学习资料\乐乐课堂\281-小学奥数乐乐课堂。</p>
     <p>导引大字版 PDF：L:\学习资料\高思数学\导引大字版群友整理。</p>
+    <p>⑧ 顶部另有两个备用入口：🎬 导引备用视频（课本 + 导引全部）、📚 导引大字版。</p>
 </article></div>
 <div role="tabpanel" id="panel-1" aria-labelledby="tab-1" tabindex="0" class="panel" hidden><div class="panel-inner">
   <header class="sheet-head">
@@ -579,6 +597,19 @@
 </div></div>
 <div role="tabpanel" id="panel-3" aria-labelledby="tab-3" tabindex="0" class="panel" hidden><div class="panel-inner">
   <header class="sheet-head"><h2>④ 导引 · 逐讲刷题目录（3-6 年级 · 每讲三档）</h2><p class="lead">每讲依次刷 兴趣篇 → 拓展篇 → 超越篇，逐档打勾。</p></header>
+  <search class="toolbar">
+    <label for="guide-search">搜索</label>
+    <input id="guide-search" type="search" placeholder="讲名 / 讲次 / 年级…" autocomplete="off">
+    <label for="guide-grade">年级</label>
+    <select id="guide-grade">
+      <option value="">全部年级</option>
+      <option value="三年级">三年级</option>
+      <option value="四年级">四年级</option>
+      <option value="五年级">五年级</option>
+      <option value="六年级">六年级</option>
+    </select>
+    <span id="guide-status" role="status"></span>
+  </search>
   <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="cap-3">
     <table>
       <caption id="cap-3">④ 导引 · 逐讲刷题目录（3-6 年级 · 每讲三档）</caption>
@@ -1155,6 +1186,168 @@
   bkLine.addEventListener('change', applyBk);
   applyBk();
 
+  // 第 4 表（导引逐讲）：搜索 + 年级 筛选
+  var gdPanel = document.getElementById('panel-3');
+  var gdSearch = gdPanel.querySelector('#guide-search');
+  var gdGrade = gdPanel.querySelector('#guide-grade');
+  var gdStatus = gdPanel.querySelector('#guide-status');
+  var gdBody = gdPanel.querySelector('tbody');
+  // 每行对应的导引讲 key（'三年级|5'）：从勾选框的 data-key 反推，供"三档全过"统计
+  var gdRows = Array.prototype.slice.call(gdPanel.querySelectorAll('tr.data-row')).map(function (row) {
+    var box = row.querySelector('input.tick');
+    var key = null;
+    if (box) {
+      var m = /^g3-(.+)-(\d+)-[123]$/.exec(box.dataset.key || '');
+      if (m) key = m[1] + '|' + m[2];
+    }
+    return { tr: row, key: key };
+  });
+
+  // 三档（兴趣/拓展/超越）是否全勾；进度模型尚未初始化时一律按未完成算
+  function gdAllDone(key) {
+    if (!key || typeof pStore === 'undefined') return false;
+    var g = pGuide(key);
+    return !!(g.i && g.e && g.b);
+  }
+
+  function applyGuide() {
+    var q = gdSearch.value.trim().toLowerCase();
+    var g = gdGrade.value;
+    var count = 0, done = 0;
+    gdRows.forEach(function (r) {
+      var row = r.tr;
+      var ok = (!g || row.dataset.grade === g) &&
+               (!q || row.textContent.toLowerCase().indexOf(q) !== -1);
+      row.hidden = !ok;
+      if (ok) {
+        count++;
+        if (gdAllDone(r.key)) done++;
+      }
+    });
+    // 先恢复所有分组横条，再隐藏无可见数据行的横条
+    Array.prototype.forEach.call(gdBody.querySelectorAll('tr.section-row'), function (s) { s.hidden = false; });
+    var cur = null, has = false;
+    Array.prototype.forEach.call(gdBody.children, function (el) {
+      if (el.classList.contains('section-row')) {
+        if (cur && !has) cur.hidden = true;
+        cur = el; has = false;
+      } else if (el.classList.contains('data-row') && !el.hidden) {
+        has = true;
+      }
+    });
+    if (cur && !has) cur.hidden = true;
+    gdStatus.textContent = '显示 ' + count + ' / ' + gdRows.length + ' 讲 · 其中三档全过 ' + done + ' 讲';
+  }
+  gdSearch.addEventListener('input', applyGuide);
+  gdGrade.addEventListener('change', applyGuide);
+  applyGuide();
+
+  // ============================================================
+  // ④⑤ 的「已做」状态展示
+  //   ④ 新增「状态」列：显示该讲三档（兴趣/拓展/超越）勾了几档
+  //   ⑤ 在「已做」复选框后面补一个徽章（已做 / 未做）
+  //   两者都给完成的行加 .is-done 底色，并在分组标题后显示该组进度
+  // ============================================================
+  function doneBadge4(key) {
+    var g = (typeof pStore === 'undefined') ? {} : pGuide(key);
+    var n = (g.i ? 1 : 0) + (g.e ? 1 : 0) + (g.b ? 1 : 0);
+    if (n === 3) return '<span class="status-badge status-done"><span aria-hidden="true">✅</span> 3/3 全过</span>';
+    if (n > 0) return '<span class="status-badge status-todo"><span aria-hidden="true">◐</span> ' + n + '/3 进行中</span>';
+    return '<span class="status-badge status-other"><span aria-hidden="true">○</span> 未开始</span>';
+  }
+  function doneBadge5(on) {
+    return on
+      ? '<span class="status-badge status-done"><span aria-hidden="true">✅</span> 已做</span>'
+      : '<span class="status-badge status-other"><span aria-hidden="true">○</span> 未做</span>';
+  }
+
+  // ④ 补一列表头与单元格（分组横条 colspan 同步 +1）
+  (function initGuideDoneColumn() {
+    var headRow = gdPanel.querySelector('thead tr');
+    var th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = '状态';
+    headRow.appendChild(th);
+    Array.prototype.forEach.call(gdPanel.querySelectorAll('tr.section-row th'), function (h) {
+      h.setAttribute('colspan', String((parseInt(h.getAttribute('colspan'), 10) || 6) + 1));
+    });
+    gdRows.forEach(function (r) {
+      var td = document.createElement('td');
+      td.className = 'done-cell';
+      r.tr.appendChild(td);
+    });
+  })();
+
+  // ⑤ 的徽章插在「已做」复选框后面（只插一次）
+  var gdRows5 = Array.prototype.slice.call(document.querySelectorAll('#panel-4 tr.data-row')).map(function (tr) {
+    var box = tr.querySelector('input.tick');
+    var mark = tr.querySelector('.done-mark');
+    if (box) {
+      var td = box.closest('td');
+      if (td) td.classList.add('done-cell');
+      if (!mark) {
+        mark = document.createElement('span');
+        mark.className = 'done-mark';
+        box.parentNode.insertBefore(mark, box.nextSibling);
+      }
+    }
+    return { tr: tr, mark: mark };
+  });
+
+  function renderDone4() {
+    gdRows.forEach(function (r) {
+      var cell = r.tr.querySelector('.done-cell');
+      if (cell) cell.innerHTML = doneBadge4(r.key);
+      r.tr.classList.toggle('is-done', gdAllDone(r.key));
+    });
+  }
+  function renderDone5() {
+    gdRows5.forEach(function (r) {
+      var key = r.tr.dataset.pkey;
+      var on = !!(key && typeof pStore !== 'undefined' && pBookDone(key));
+      if (r.mark) r.mark.innerHTML = doneBadge5(on);
+      r.tr.classList.toggle('is-done', on);
+    });
+  }
+
+  // 分组标题后追加「已做 x/总数」（label 决定用词：全过 / 已做）
+  function updateGroupStats(body, isDone, label) {
+    var cur = null, total = 0, done = 0;
+    function flush() {
+      if (!cur) return;
+      var host = cur.querySelector('th');
+      if (!host) return;
+      var el = host.querySelector('.grp-done');
+      if (!el) {
+        el = document.createElement('span');
+        el.className = 'grp-done';
+        host.appendChild(el);
+      }
+      el.textContent = '　·　' + label + ' ' + done + '/' + total;
+      el.classList.toggle('all', total > 0 && done === total);
+    }
+    Array.prototype.forEach.call(body.children, function (el) {
+      if (el.classList.contains('section-row')) { flush(); cur = el; total = 0; done = 0; }
+      else if (el.classList.contains('data-row')) { total++; if (isDone(el)) done++; }
+    });
+    flush();
+  }
+
+  function renderDoneAll() {
+    renderDone4();
+    renderDone5();
+    updateGroupStats(gdBody, function (tr) {
+      var box = tr.querySelector('input.tick');
+      var m = box ? /^g3-(.+)-(\d+)-[123]$/.exec(box.dataset.key || '') : null;
+      return m ? gdAllDone(m[1] + '|' + m[2]) : false;
+    }, '三档全过');
+    updateGroupStats(document.querySelector('#panel-4 tbody'), function (tr) {
+      var k = tr.dataset.pkey;
+      return !!(k && typeof pStore !== 'undefined' && pBookDone(k));
+    }, '已做');
+  }
+  renderDoneAll();
+
   // ============================================================
   // 统一进度模型：整站勾选只存一份 JSON，⑧ 的一轮/二轮是派生状态
   //   localStorage['lfb-maths-progress-v2'] = {
@@ -1322,6 +1515,8 @@
     pRenderLeaves();
     pRenderRounds();
     applyBk();
+    applyGuide();
+    renderDoneAll();
     apply();
   }
 
@@ -1418,6 +1613,8 @@
     pRenderLeaves();
     pRenderRounds();
     applyBk();
+    applyGuide();
+    renderDoneAll();
     apply();
   }
 
@@ -1470,6 +1667,8 @@
   pRenderLeaves();
   pRenderRounds();
   applyBk();
+  applyGuide();
+  renderDoneAll();
   pPullAndMerge();   // 与服务端备份对账（服务器更新则覆盖本机，本机更新则推上去）
 
   // 导出 / 导入 / 清空
