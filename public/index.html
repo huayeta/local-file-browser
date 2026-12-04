@@ -2246,29 +2246,9 @@ let pdfDoc = null;          // 当前 PDF 文档对象
 let pdfPageNum = 1;         // 当前页
 let pdfLoadTask = null;     // 当前加载任务（用于中断）
 let pdfRendering = false;   // 是否正在渲染（防连点）
-let pdfPosId = null;        // 当前 PDF 标识（root:path），用于记忆阅读位置
 let pdfZoom = 0;            // 手动缩放值（0 = 适应宽度）
 let pdfPreloadPages = 3;    // PDF 预加载页数（滑动窗口，从 /api/roots 读取）
 const pdfPreloaded = new Set();  // 已预热页集合，避免重复请求
-
-// 记住每篇 PDF 的阅读位置（localStorage，重开自动定位）
-const PDF_POS_KEY = 'lfb-pdf-pos';
-function savePdfPos() {
-  if (!pdfPosId || !pdfDoc) return;
-  try {
-    const map = JSON.parse(localStorage.getItem(PDF_POS_KEY) || '{}');
-    map[pdfPosId] = pdfPageNum;
-    localStorage.setItem(PDF_POS_KEY, JSON.stringify(map));
-  } catch (e) { /* ignore */ }
-}
-function getPdfPos() {
-  if (!pdfPosId) return 0;
-  try {
-    const map = JSON.parse(localStorage.getItem(PDF_POS_KEY) || '{}');
-    const p = parseInt(map[pdfPosId], 10);
-    return Number.isFinite(p) && p > 0 ? p : 0;
-  } catch (e) { return 0; }
-}
 
 async function openPdfPreview(e) {
   $('pdf-title').textContent = '📄 ' + e.name;
@@ -2310,10 +2290,7 @@ async function openPdfPreview(e) {
       }
     };
     pdfDoc = await pdfLoadTask.promise;
-    pdfPosId = currentRoot + ':' + e.path;  // 记忆该 PDF 的阅读位置
-    // 恢复上次阅读位置（有记录则跳回那一页，否则第 1 页）
-    const saved = getPdfPos();
-    pdfPageNum = (saved >= 1 && saved <= pdfDoc.numPages) ? saved : 1;
+    pdfPageNum = 1;
     await renderPdfPage();
     pdfLoadingEl.style.display = 'none';
     pdfCanvas.style.display = 'block';
@@ -2357,7 +2334,6 @@ async function renderPdfPage() {
     pdfPageInfo.textContent = `${pdfPageNum} / ${pdfDoc.numPages}`;
     $('pdf-prev').disabled = pdfPageNum <= 1;
     $('pdf-next').disabled = pdfPageNum >= pdfDoc.numPages;
-    savePdfPos();          // 记住当前阅读位置
   } finally {
     pdfLoadingEl.style.display = 'none';  // 渲染完成隐藏浮层
     pdfRendering = false;
