@@ -634,7 +634,7 @@ let roots = [];        // 配置的根目录
 let currentRoot = 0;   // 当前根目录索引
 let currentPath = '';  // 当前相对路径（根目录内）
 let entries = [];      // 当前列表
-let pendingPlayName = null;  // 待自动播放的文件名（来自 URL ?play=，进入目录后自动弹窗播放）
+let pendingOpenName = null;  // 待自动打开的文件名（来自 URL ?open=，进目录后按类型弹窗打开）
 let sortKey = 'name';  // 目录列表排序字段: name | size | mtime
 let sortDir = 1;       // 1=升序, -1=降序
 let cloudVodServer = '';  // 云点播服务地址（可配置，从 /api/roots 读取；播放不兼容格式时的"云点播播放"选项）
@@ -671,15 +671,16 @@ function encodeSearchState(q) {
 
 function parseHash() {
   let h = location.hash || '';
-  // 目录状态下允许在 hash 末尾附带 ?play=<文件名>，进入目录后自动弹窗播放该视频
-  let play = null;
+  // 目录状态下允许在 hash 末尾附带 ?open=<文件名>：进入目录后按类型自动打开该文件
+  // （视频/音频 → 播放器，PDF → 阅读浮层，图片/文本/docx → 同点击行为）
+  let open = null;
   const qi = h.indexOf('?');
   if (qi >= 0) {
     const qs = h.slice(qi + 1);
     h = h.slice(0, qi);
     try {
       const params = new URLSearchParams(qs);
-      if (params.has('play')) play = params.get('play');
+      if (params.has('open')) open = params.get('open');
     } catch (e) { /* 忽略非法 query */ }
   }
   // 搜索状态：#s/root/q
@@ -687,19 +688,19 @@ function parseHash() {
   if (sm) {
     let q = '';
     try { q = decodeURIComponent(sm[2]); } catch (e) { /* 解码失败则空词 */ }
-    return { search: true, root: parseInt(sm[1], 10) || 0, q, play };
+    return { search: true, root: parseInt(sm[1], 10) || 0, q, open };
   }
   // 目录状态：#/root/path
   const m = /^#\/(\d+)(?:\/(.*))?$/.exec(h);
-  if (!m) return { search: false, root: 0, path: '', play };
+  if (!m) return { search: false, root: 0, path: '', open };
   const root = parseInt(m[1], 10);
   let path = '';
   if (m[2] !== undefined) {
     try {
       path = '/' + m[2].split('/').map(decodeURIComponent).join('/');
-    } catch (e) { return { search: false, root: 0, path: '', play }; }
+    } catch (e) { return { search: false, root: 0, path: '', open }; }
   }
-  return { search: false, root, path, play };
+  return { search: false, root, path, open };
 }
 
 // 导航成功后把状态写入 URL（pushState 产生历史记录，支持后退）
@@ -736,23 +737,6 @@ function restoreScrollState() {
     const loc = sessionStorage.getItem(SCROLL_KEY);
     if (loc === currentRoot + ':' + currentPath) {
       window.scrollTo(0, parseInt(sessionStorage.getItem(SCROLL_POS_KEY) || '0', 10));
-    }
-  } catch (e) { /* ignore */ }
-}
-
-// 搜索结果的滚动位置记忆（按关键词绑定，返回搜索页时还原）
-const SEARCH_SCROLL_KEY = 'lfb-search-scroll';
-function saveSearchScroll(q) {
-  try {
-    sessionStorage.setItem(SEARCH_SCROLL_KEY, JSON.stringify({ q, y: window.scrollY || 0 }));
-  } catch (e) { /* ignore */ }
-}
-function restoreSearchScroll(q) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(SEARCH_SCROLL_KEY) || 'null');
-    if (saved && saved.q === q) {
-      window.scrollTo(0, saved.y || 0);
-      sessionStorage.removeItem(SEARCH_SCROLL_KEY);
     }
   } catch (e) { /* ignore */ }
 }
@@ -806,9 +790,9 @@ async function loadRoots() {
       loadList();
     } else {
       currentPath = st.path || '';
-      if (st.play) {
-        // 带 ?play=：记录待播放文件，并把 URL 规范化（去掉 query，replace 不产生历史）
-        pendingPlayName = st.play;
+      if (st.open) {
+        // 带 ?open=：记录待打开文件，并把 URL 规范化（去掉 query，replace 不产生历史）
+        pendingOpenName = st.open;
         try { history.replaceState(null, '', encodeState()); } catch (e) { /* ignore */ }
       }
       loadList();
@@ -892,26 +876,26 @@ async function loadList(opts) {
     // 加载成功：同步 URL（hash）并恢复上次滚动位置（若有）
     syncUrl();
     restoreScrollState();
-    // 若 URL 带 ?play=<文件名>，目录加载完成后自动弹窗播放
-    autoPlayPending();
+    // 若 URL 带 ?open=<文件名>，目录加载完成后按类型自动打开
+    autoOpenPending();
   } catch (e) {
     loadingEl.style.display = 'none';
     fileListEl.innerHTML = `<li class="empty">❌ 加载失败: ${e.message}</li>`;
   }
 }
 
-// URL ?play=<文件名>：当前目录列表就绪后，自动找到该文件并弹窗播放
-function autoPlayPending() {
-  if (!pendingPlayName) return;
-  const name = pendingPlayName;
-  pendingPlayName = null;  // 只播放一次，避免后续刷新重复弹出
-  const target = entries.find(x =>
-    x.name === name && (x.kind === 'video' || x.kind === 'audio'));
-  if (target) {
-    handleClick(target);
-  } else {
-    console.warn('[autoPlay] 当前目录未找到待播放文件：', name);
+// URL ?open=<文件名>：当前目录列表就绪后，自动找到该文件并按类型打开（等价于点击它）
+//   可预览的类型弹对应浮层；不可预览的类型弹"是否下载"对话框——与手动点击完全一致
+function autoOpenPending() {
+  if (!pendingOpenName) return;
+  const name = pendingOpenName;
+  pendingOpenName = null;  // 只打开一次，避免后续刷新重复弹出
+  const target = entries.find(x => x.name === name && !x.isDir);
+  if (!target) {
+    console.warn('[autoOpen] 当前目录未找到待打开文件：', name);
+    return;
   }
+  handleClick(target);
 }
 
 function renderBreadcrumb(pathStr) {
@@ -1056,15 +1040,35 @@ function escapeHtml(s) {
 //   其他 → 下载
 // ============================================================
 function fileUrl(e) {
-  const qs = new URLSearchParams({ root: currentRoot, path: e.path });
+  // 搜索结果可能来自其它根目录（全部根搜索），优先用条目自带的 rootIndex
+  const rid = (e && e.rootIndex != null) ? e.rootIndex : currentRoot;
+  const qs = new URLSearchParams({ root: rid, path: e.path });
   return '/local/file?' + qs.toString();
+}
+
+// 文件夹的「新窗口」地址：hash 路由 #/<rootIndex>/<相对路径>（每段单独编码）
+function folderUrl(e) {
+  const rid = (e && e.rootIndex != null) ? e.rootIndex : currentRoot;
+  const segs = String(e.path || '').split('/').filter(Boolean).map(encodeURIComponent);
+  return '/local/#/' + rid + (segs.length ? '/' + segs.join('/') : '');
+}
+
+// 文件的「新窗口」地址：打开文件所在目录，并附带 ?open=<文件名>；
+// 目录加载完成后由 autoOpenPending() 按类型自动打开该文件（等价于点击它）
+// （视频/音频 → 播放器，PDF → 阅读浮层，图片/文本/docx → 同点击行为，不可预览格式 → 是否下载对话框）
+function openUrl(e) {
+  const rid = (e && e.rootIndex != null) ? e.rootIndex : currentRoot;
+  const i = String(e.path || '').lastIndexOf('/');
+  const dir = i >= 0 ? e.path.slice(0, i) : '';
+  const segs = dir.split('/').filter(Boolean).map(encodeURIComponent);
+  const base = '/local/#/' + rid + (segs.length ? '/' + segs.join('/') : '');
+  return base + '?open=' + encodeURIComponent(e.name);
 }
 
 function handleClick(e) {
   if (e.kind === 'hidden') return;
   if (e.isDir) {
     markVisited(e);  // 记录"访问过的目录"，返回上级时以 .visited 淡紫色标识
-    if (searchMode) { enterDirFromSearch(e); return; }  // 搜索结果里的文件夹：退出搜索并进入
     saveScrollState();  // 记录离开前的滚动位置
     currentPath = e.path;
     loadList();
@@ -1331,7 +1335,6 @@ async function doSearch(q) {
     searchTruncated = !!cached.truncated;
     searchStreaming = false;
     renderSearchResults();
-    restoreSearchScroll(q);
     syncSearchUrl(q);
     return;
   }
@@ -1402,7 +1405,6 @@ async function doSearch(q) {
             truncated: searchTruncated, timedOut: searchTimedOut,
           });
           if (searchResults.length > 0) saveSearchHistory(q);
-          restoreSearchScroll(q);
           syncSearchUrl(q);
         } else if (msg.type === 'error') {
           throw new Error(msg.error || '搜索失败');
@@ -1530,6 +1532,8 @@ function renderSearchResults() {
     const li = document.createElement('li');
     // 访问过的文件/目录加 .visited 类（淡紫色标识）
     li.className = 'item ' + e.kind + (isVisited(e) ? ' visited' : '');
+    li.title = e.isDir ? '在新标签页打开该文件夹'
+      : '在新标签页打开所在文件夹并自动打开该文件';
     // 文件夹也显示所在路径（否则搜出同名文件夹不知道在哪）
     const rootPrefix = (searchScopeAll && e.rootName) ? escapeHtml(e.rootName) + ' › ' : '';
     li.innerHTML = `
@@ -1541,34 +1545,18 @@ function renderSearchResults() {
     `;
     li.onclick = () => {
       openSearchResult(e);
-      // 立即标记（不等刷新）：文件点击后马上变淡紫色
-      if (!e.isDir) li.classList.add('visited');
+      li.classList.add('visited');   // 立即标记（不等刷新）
     };
     fileListEl.appendChild(li);
   });
 }
 
-// 点击搜索结果：若结果来自其它根目录（全部根搜索），先把当前根切过去，再走正常点击逻辑
+// 点击搜索结果：一律在新窗口打开，当前页的搜索结果保持不动
+//   · 文件夹 → /local/#/<i>/<相对路径>（hash 路由，新标签页进入该目录）
+//   · 文件   → /local/#/<i>/<所在目录>?open=<文件名>（进目录后按类型自动打开该文件）
 function openSearchResult(e) {
-  if (e && e.rootIndex != null && e.rootIndex !== currentRoot) {
-    currentRoot = e.rootIndex;
-    document.querySelectorAll('.root-btn').forEach((b, i) => b.classList.toggle('active', i === e.rootIndex));
-  }
-  handleClick(e);
-}
-
-// 点击搜索结果进入目录时：退出搜索模式，跳到该目录
-function enterDirFromSearch(e) {
-  const q = searchInput.value.trim();
-  saveSearchScroll(q);  // 记住当前搜索滚动位置（按关键词，返回时可还原）
-  cancelSearch();
-  searchInput.value = '';
-  searchTypeSel.value = '';
-  searchMode = false;
-  searchResults = [];
-  saveScrollState();
-  currentPath = e.path;
-  loadList();
+  markVisited(e);
+  window.open(e.isDir ? folderUrl(e) : openUrl(e), '_blank', 'noopener');
 }
 
 // ============================================================
@@ -2450,11 +2438,11 @@ function applyUrlState() {
     return;
   }
 
-  // 目录状态：状态未变且无待播放请求则跳过；有 ?play= 时要在当前目录尝试播放
-  if (!searchMode && st.path === currentPath && !st.play) return;
+  // 目录状态：状态未变且无待打开请求则跳过；有 ?open= 时要在当前目录尝试打开
+  if (!searchMode && st.path === currentPath && !st.open) return;
   currentPath = st.path || '';
-  if (st.play) {
-    pendingPlayName = st.play;
+  if (st.open) {
+    pendingOpenName = st.open;
     try { history.replaceState(null, '', encodeState()); } catch (e) { /* ignore */ }
   }
   loadList();
@@ -2546,3 +2534,4 @@ loadRoots();
 </script>
 </body>
 </html>
+
