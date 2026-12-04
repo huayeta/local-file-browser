@@ -838,6 +838,135 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
+// ============================================================
+// 进度备份：高思清单页的 lfb-maths-progress-v2 在服务端的副本
+//   GET /api/maths-progress → { ok, progress|null, savedAt }
+//   PUT /api/maths-progress → 校验后原子写入 data/maths-progress.json
+//   · 只接受同源写入（其它网站无法通过浏览器悄悄覆盖你的进度）
+//   · 先写 .tmp 再 rename，进程被中断也不会留下半截文件
+// ============================================================
+const DATA_DIR = path.join(__dirname, 'data');
+const PROGRESS_FILE = path.join(DATA_DIR, 'maths-progress.json');
+const PROGRESS_MAX_BYTES = 2 * 1024 * 1024;
+try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) { /* 只读环境下忽略，写入时再报错 */ }
+
+// 读取请求体（带大小上限）：超限后不再累积、直接拒绝，避免把内存打满
+function readRequestBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let over = false;
+    const chunks = [];
+    req.on('data', (c) => {
+      if (over) return;           // 已超限：丢弃后续分片（继续 drain，不断连接）
+      size += c.length;
+      if (size > limit) {
+        over = true;
+        chunks.length = 0;
+        reject(new Error(`请求体超过 ${Math.round(limit / 1024)} KB 上限`));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => { if (!over) resolve(Buffer.concat(chunks).toString('utf8')); });
+    req.on('error', (e) => { if (!over) reject(e); });
+  });
+}
+
+// 同源校验：无 Origin（curl / 脚本）放行，有 Origin 则必须与 Host 一致
+function isSameOriginWrite(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try { return new URL(origin).host === req.headers.host; } catch (e) { return false; }
+}
+
+// 结构校验 + 规范化：只保留 true 标记，丢弃脏数据
+function normalizeProgress(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('progress 必须是对象');
+  if (o.version !== 2) throw new Error('version 必须为 2');
+  if (o.book !== undefined && (typeof o.book !== 'object' || o.book === null || Array.isArray(o.book))) {
+    throw new Error('book 必须是对象');
+  }
+  if (o.guide !== undefined && (typeof o.guide !== 'object' || o.guide === null || Array.isArray(o.guide))) {
+    throw new Error('guide 必须是对象');
+  }
+  const book = {};
+  const guide = {};
+  const srcBook = o.book || {};
+  const srcGuide = o.guide || {};
+  Object.keys(srcBook).forEach((k) => { if (srcBook[k] === true) book[k] = true; });
+  Object.keys(srcGuide).forEach((k) => {
+    const g = srcGuide[k];
+    if (!g || typeof g !== 'object') return;
+    const rec = {};
+    if (g.i === true) rec.i = true;
+    if (g.e === true) rec.e = true;
+    if (g.b === true) rec.b = true;
+    if (rec.i || rec.e || rec.b) guide[k] = rec;
+  });
+  const updatedAt = (typeof o.updatedAt === 'string' && !Number.isNaN(Date.parse(o.updatedAt)))
+    ? o.updatedAt
+    : new Date().toISOString();
+  return { version: 2, updatedAt, book, guide };
+}
+
+function apiProgressGet(res) {
+  res.setHeader('Cache-Control', 'no-store');
+  let raw = null;
+  let savedAt = null;
+  try {
+    raw = fs.readFileSync(PROGRESS_FILE, 'utf8');
+    savedAt = fs.statSync(PROGRESS_FILE).mtime.toISOString();
+  } catch (e) {
+    raw = null;
+  }
+  if (raw == null) {
+    sendJson(res, 200, { ok: true, progress: null });
+    return;
+  }
+  try {
+    sendJson(res, 200, { ok: true, progress: JSON.parse(raw), savedAt });
+  } catch (e) {
+    sendJson(res, 500, { ok: false, error: '服务器上的备份文件已损坏：' + e.message });
+  }
+}
+
+async function apiProgressPut(req, res) {
+  if (!isSameOriginWrite(req)) {
+    sendJson(res, 403, { ok: false, error: '只接受同源写入' });
+    return;
+  }
+  const ctype = String(req.headers['content-type'] || '');
+  if (ctype.indexOf('application/json') === -1) {
+    sendJson(res, 415, { ok: false, error: 'Content-Type 必须是 application/json' });
+    return;
+  }
+  let body;
+  try {
+    body = await readRequestBody(req, PROGRESS_MAX_BYTES);
+  } catch (e) {
+    sendJson(res, 413, { ok: false, error: e.message });
+    return;
+  }
+  let progress;
+  try {
+    progress = normalizeProgress(JSON.parse(body));
+  } catch (e) {
+    sendJson(res, 400, { ok: false, error: '进度 JSON 无效：' + e.message });
+    return;
+  }
+  const text = JSON.stringify(progress, null, 2);
+  const tmp = PROGRESS_FILE + '.tmp';
+  try {
+    fs.writeFileSync(tmp, text, 'utf8');
+    fs.renameSync(tmp, PROGRESS_FILE);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (e2) { /* ignore */ }
+    sendJson(res, 500, { ok: false, error: '写入备份失败：' + e.message });
+    return;
+  }
+  sendJson(res, 200, { ok: true, savedAt: new Date().toISOString(), bytes: Buffer.byteLength(text) });
+}
+
 // 安全地把本地文件流式发送给客户端：
 //   · 流读取出错（文件被删/替换等）→ 结束响应，不挂起
 //   · 客户端断开/取消下载 → 立即销毁流，停止磁盘 IO
@@ -1520,10 +1649,12 @@ const server = http.createServer((req, res) => {
     });
   }
 
-  // 方法拦截：只允许 GET / HEAD，其余返回 405
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
+  // 方法拦截：默认只允许 GET / HEAD；进度备份接口额外允许 PUT / POST
+  const isProgressApi = p === '/api/maths-progress';
+  const allowWrite = isProgressApi && (req.method === 'PUT' || req.method === 'POST');
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !allowWrite) {
     res.statusCode = 405;
-    res.setHeader('Allow', 'GET, HEAD');
+    res.setHeader('Allow', isProgressApi ? 'GET, HEAD, PUT, POST' : 'GET, HEAD');
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Length', Buffer.byteLength('405 Method Not Allowed'));
     res.end('405 Method Not Allowed');
@@ -1552,6 +1683,15 @@ const server = http.createServer((req, res) => {
       sendJson(res, ok ? 200 : 500, ok
         ? { ok: true, message: `配置已重载，当前 ${CONFIG.roots.length} 个根目录` }
         : { ok: false, error: '配置重载失败，请检查 config.json（服务保留旧配置）' });
+    } else if (p === '/api/maths-progress') {
+      // 高思清单页进度备份：GET 拉取，PUT/POST 覆盖（原子写入 data/maths-progress.json）
+      if (req.method === 'PUT' || req.method === 'POST') {
+        apiProgressPut(req, res).catch((err) => {
+          if (!res.headersSent) sendJson(res, 500, { ok: false, error: String(err && err.message || err) });
+        });
+      } else {
+        apiProgressGet(res);
+      }
     } else if (p === '/api/list') {
       apiList(req, res, url);
     } else if (p === '/api/search') {

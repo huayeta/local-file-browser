@@ -137,6 +137,9 @@
   .mini-btn:hover { border-color: var(--accent); color: #fff; }
   .mini-btn.danger:hover { border-color: #ff6b6b; color: #ff9b9b; }
   .progress-summary { color: var(--accent); font-size: 13px; margin-top: 6px; }
+  .sync-status { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .sync-status.ok { color: #7fd68a; }
+  .sync-status.err { color: #ff9b9b; }
   .table-wrapper {
     overflow: auto; max-inline-size: 100%;
     container-type: inline-size; border: 1px solid var(--border);
@@ -209,7 +212,7 @@
     <p>每页顶部标签可直接切换；表格内搜索框、模块/年级/专题/线筛选可组合使用，勾选状态保存在本机浏览器。</p>
   <section>
     <h3>三、进度记录与跨表同步</h3>
-    <p>全站勾选（②③④⑤ 的讲次，以及 ⑧ 的一轮/二轮）统一存成一份 JSON，保存在本机浏览器 localStorage 的 <code>lfb-maths-progress-v2</code>；换设备或清缓存前请先在 ⑧ 里「导出进度」。</p>
+    <p>全站勾选（②③④⑤ 的讲次，以及 ⑧ 的一轮/二轮）统一存成一份 JSON，保存在本机浏览器 localStorage 的 <code>lfb-maths-progress-v2</code>；同时自动备份到服务器 <code>data/maths-progress.json</code>——打开页面会先跟服务器对账（谁新用谁），之后每次勾选都会自动推送备份，换浏览器或清缓存后打开即恢复。</p>
     <p>⑧ 与其它表双向联动：勾「一轮」＝该行课本讲全部标记已做、对应导引讲「兴趣篇+拓展篇」标记已做；勾「二轮」＝对应导引讲「超越篇」标记已做。反之，在 ②③④⑤ 里把某行涉及的讲全部勾满，该行一轮/二轮会自动点亮；撤销其中任意一项则自动熄灭。</p>
     <p>② 与 ⑤ 指向同一讲（③ 的补漏讲同理），任一处勾选，另一处同步；④ 的兴趣/拓展/超越三档互相独立。</p>
   <section>
@@ -802,7 +805,8 @@
     <p class="lead">一轮：学完课本线→做对应导引的兴趣篇+拓展篇；二轮：拓展篇达标后回头做超越篇。（课本讲以 ⑤ word 课本目录为准；导引讲名称点击跳转对应目录并弹窗播放宇神老师《导引》刷题班视频）</p>
     <p class="lead-note">全站勾选统一存成一份 JSON（localStorage: <code>lfb-maths-progress-v2</code>）：勾「一轮」＝该行课本讲全部标记已做 + 对应导引讲「兴趣篇」「拓展篇」标记已做；勾「二轮」＝对应导引讲「超越篇」标记已做。反过来，②③④⑤ 里把某行涉及的讲全部勾满，这里的一轮/二轮会自动点亮；撤销任意一项会自动熄灭。</p>
     <p class="progress-summary" id="progress-summary" role="status"></p>
-    <p class="lead">备用资源：<a class="bar-link" href="/local/#/1/%E9%AB%98%E6%80%9D%E6%95%B0%E5%AD%A6/%E9%AB%98%E6%80%9D%E7%AB%9E%E8%B5%9B%E8%AF%BE%E6%9C%AC%E8%AF%A6%E8%A7%A3%E8%A7%86%E9%A2%91%E5%8A%A0%E5%AF%BC%E5%BC%95" target="_blank" rel="noopener" title="打开课本+导引全部视频目录">🎬 导引备用视频（课本 + 导引全部）</a> &nbsp; <a class="bar-link" href="/local/#/1/%E9%AB%98%E6%80%9D%E6%95%B0%E5%AD%A6/%E9%AB%98%E6%80%9D%E5%B0%8F%E5%AD%A6%E6%95%B0%E5%AD%A6pdf%E8%AE%B2%E4%B9%89-%E8%AF%BE%E6%9C%AC3-6" target="_blank" rel="noopener" title="打开 3-6 年级课本 PDF 讲义目录">📄 课本PDF讲义（3-6年级）</a></p>
+    <p class="sync-status" id="sync-status" role="status">☁ 正在读取服务器备份…</p>
+    <p class="lead">备用资源：<a class="bar-link" href="/local/#/1/%E9%AB%98%E6%80%9D%E6%95%B0%E5%AD%A6/%E9%AB%98%E6%80%9D%E7%AB%9E%E8%B5%9B%E8%AF%BE%E6%9C%AC%E8%AF%A6%E8%A7%A3%E8%A7%86%E9%A2%91%E5%8A%A0%E5%AF%BC%E5%BC%95" target="_blank" rel="noopener" title="打开课本+导引全部视频目录">🎬 导引备用视频（课本 + 导引全部）</a> &nbsp; <a class="bar-link" href="/local/#/1/%E9%AB%98%E6%80%9D%E6%95%B0%E5%AD%A6/%E5%AF%BC%E5%BC%95%E5%A4%A7%E5%AD%97%E7%89%88%E7%BE%A4%E5%8F%8B%E6%95%B4%E7%90%86" target="_blank" rel="noopener" title="打开导引大字版 PDF 目录（3-6 年级）">📚 导引大字版</a></p>
   </header>
   <div class="toolbar">
     <label for="filter">筛选</label>
@@ -1313,6 +1317,8 @@
 
   function pCommit() {
     pSave();
+    pDirty = true;      // 用户在拉取期间若已动手，则不再被服务器版本覆盖
+    pSchedulePush();   // 本地一改就自动备份到服务器（防抖）
     pRenderLeaves();
     pRenderRounds();
     applyBk();
@@ -1344,6 +1350,108 @@
     pCommit();
   }
 
+  // ---------------- 服务端备份（data/maths-progress.json） ----------------
+  //   打开页面：先读本机 localStorage，再向服务器要备份，按 updatedAt 决定用谁
+  //   本地一改：防抖 600ms 后 PUT 上去；失败按 2s/4s/6s… 退避重试
+  var SYNC_URL = '/api/maths-progress';
+  var pSyncTimer = null, pSyncBusy = false, pSyncQueued = false, pSyncRetry = 0;
+  var pDirty = false;   // 拉取期间用户是否已经动过勾选
+
+  function pSyncText(t, cls) {
+    var el = document.getElementById('sync-status');
+    if (!el) return;
+    el.textContent = t;
+    el.className = 'sync-status' + (cls ? ' ' + cls : '');
+  }
+  function pTwo(n) { return (n < 10 ? '0' : '') + n; }
+  function pFmtTime(iso) {
+    var d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) return '刚刚';
+    return pTwo(d.getMonth() + 1) + '-' + pTwo(d.getDate()) + ' ' + pTwo(d.getHours()) + ':' + pTwo(d.getMinutes());
+  }
+  function pHasData(o) {
+    return !!o && (Object.keys(o.book || {}).length + Object.keys(o.guide || {}).length) > 0;
+  }
+
+  function pPush() {
+    if (pSyncBusy) { pSyncQueued = true; return; }
+    pSyncBusy = true;
+    pSyncText('☁ 备份中…');
+    fetch(SYNC_URL, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(pStore)
+    }).then(function (r) {
+      return r.json().then(
+        function (j) { return { status: r.status, j: j }; },
+        function () { return { status: r.status, j: null }; }
+      );
+    }).then(function (r) {
+      pSyncBusy = false;
+      if (r.status === 200 && r.j && r.j.ok) {
+        pSyncRetry = 0;
+        pSyncText('☁ 已备份到服务器 · ' + pFmtTime(r.j.savedAt || pStore.updatedAt), 'ok');
+      } else {
+        pSyncText('⚠ 备份失败：' + ((r.j && r.j.error) || ('HTTP ' + r.status)), 'err');
+      }
+      if (pSyncQueued) { pSyncQueued = false; pSchedulePush(0); }
+    }).catch(function (e) {
+      pSyncBusy = false;
+      pSyncRetry++;
+      pSyncText('⚠ 备份失败（' + e.message + '），' + (pSyncRetry <= 5 ? '稍后重试' : '已停止重试'), 'err');
+      if (pSyncRetry <= 5) pSchedulePush(2000 * pSyncRetry);
+      if (pSyncQueued) { pSyncQueued = false; pSchedulePush(0); }
+    });
+  }
+
+  function pSchedulePush(delay) {
+    clearTimeout(pSyncTimer);
+    pSyncTimer = setTimeout(pPush, delay == null ? 600 : delay);
+  }
+
+  // 采用服务器上的版本：写回 localStorage 并重绘所有表
+  function pAdopt(server) {
+    pStore.book = server.book || {};
+    pStore.guide = server.guide || {};
+    pStore.updatedAt = server.updatedAt || null;
+    try { localStorage.setItem(PKEY, JSON.stringify(pStore)); } catch (e) {}
+    pRenderLeaves();
+    pRenderRounds();
+    applyBk();
+    apply();
+  }
+
+  // 打开页面时与服务端对账：谁新用谁；本机有数据而服务器没有则推上去
+  function pPullAndMerge() {
+    fetch(SYNC_URL, { cache: 'no-store' }).then(function (r) {
+      return r.json().then(
+        function (j) { return { status: r.status, j: j }; },
+        function () { return { status: r.status, j: null }; }
+      );
+    }).then(function (r) {
+      if (r.status !== 200 || !r.j || !r.j.ok) {
+        pSyncText('⚠ 读取服务器备份失败（' + ((r.j && r.j.error) || ('HTTP ' + r.status)) + '），仅用本机数据', 'err');
+        return;
+      }
+      var server = r.j.progress;
+      var localTs = pStore.updatedAt ? Date.parse(pStore.updatedAt) : 0;
+      var serverTs = (server && server.updatedAt) ? Date.parse(server.updatedAt) : 0;
+      if (server && serverTs > localTs) {
+        if (pDirty) { pPush(); return; }   // 拉取期间用户已改动：以本机为准，别把刚勾的冲掉
+        pAdopt(server);
+        pSyncText('☁ 已从服务器恢复 · ' + pFmtTime(r.j.savedAt || server.updatedAt), 'ok');
+      } else if (pHasData(pStore) && (!server || localTs > serverTs)) {
+        pPush();
+      } else if (server) {
+        pSyncText('☁ 服务器备份已是最新 · ' + pFmtTime(r.j.savedAt || server.updatedAt), 'ok');
+      } else {
+        pSyncText('☁ 服务器暂无备份（勾选后自动创建）');
+      }
+    }).catch(function (e) {
+      pSyncText('⚠ 连不上服务器备份（' + e.message + '），仅用本机数据', 'err');
+    });
+  }
+
   pLoad();
   pCollectBoxes();
   pCollectRows();
@@ -1362,6 +1470,7 @@
   pRenderLeaves();
   pRenderRounds();
   applyBk();
+  pPullAndMerge();   // 与服务端备份对账（服务器更新则覆盖本机，本机更新则推上去）
 
   // 导出 / 导入 / 清空
   (function () {

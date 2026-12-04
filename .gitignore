@@ -3,3 +3,6 @@ config.json
 
 # 系统文件
 .DS_Store
+
+# 服务端进度备份（本机数据，不进仓库）
+data/
