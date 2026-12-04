@@ -9,7 +9,7 @@
 | 项 | 说明 |
 |---|---|
 | 前缀 | 所有接口均支持 `/local` 前缀（如 `/local/api/roots`），旧路径（`/api/roots`、`/file`）仍兼容 |
-| 方法 | 仅允许 `GET` / `HEAD`；其他方法返回 `405 Method Not Allowed` |
+| 方法 | 仅允许 `GET` / `HEAD`（`/api/maths-progress` 额外允许 `PUT` / `POST`）；其他方法返回 `405 Method Not Allowed` |
 | 响应格式 | API 返回 JSON（`Content-Type: application/json; charset=utf-8`） |
 | 错误格式 | `{ "error": "错误说明" }` |
 | 路径参数编码 | `root`/`path` 等含中文或特殊字符的参数需 URL 编码（浏览器前端已自动处理） |
@@ -30,6 +30,8 @@
 | `GET /api/transcode-status` | 查询转码状态（none/transcoding/done） |
 | `GET /pdfjs/*` | PDF.js 查看器静态资源 |
 | `GET /static/*` | `public/` 下的通用静态资源（白名单扩展名） |
+| `GET /api/maths-progress` | 读取高思清单页的进度备份 |
+| `PUT /api/maths-progress` | 覆盖写入进度备份（同源 + JSON 校验，原子落盘） |
 
 ---
 
@@ -186,7 +188,7 @@
 
 **限制**（均取自 `config.json`，**以 config.json 为准**；括号内为 `config.example.json` 示例值）：
 - `searchTimeoutMs`：整体超时（示例 10000ms），超时返回已找到部分 + `truncated: true`
-- `searchMaxDepth`：最大递归深度（示例 8 层）
+- `searchMaxDepth`：最大递归深度（示例 6 层）
 - `searchMaxResults`：结果上限（示例 200 条）
 
 **错误**：`400`（无效 root）、`403`（路径越界）、`404`（路径不存在）、`500`（搜索失败）
@@ -345,6 +347,46 @@ PDF.js 查看器静态资源（`public/pdfjs/` 目录，如 `pdf.min.mjs`、`pdf
 **响应**：`200 OK` + 对应 `Content-Type` + `Content-Length`（`HEAD` 只返回响应头）
 
 **错误**：`400`（路径解码失败）、`403`（越界或扩展名不在白名单）、`404`（文件不存在）
+
+---
+
+## 12. `GET|PUT /api/maths-progress`
+
+高思清单页（`/static/maths/index.html`）勾选进度的服务端备份，落盘为 `data/maths-progress.json`（`data/` 已加入 `.gitignore`）。
+
+**GET**：读取当前备份。
+
+- `200 OK`：`{ "ok": true, "progress": { "version": 2, "updatedAt": "...", "book": {...}, "guide": {...} }, "savedAt": "..." }`
+- 尚未备份过：`200 OK` `{ "ok": true, "progress": null }`
+- 文件损坏：`500` `{ "ok": false, "error": "服务器上的备份文件已损坏：..." }`
+
+**PUT**（或 `POST`）：覆盖写入。要求 `Content-Type: application/json`、请求体 ≤ 2 MB，且为同源请求（带 `Origin` 时其 host 必须与 `Host` 一致，否则 `403`，避免其它网站借浏览器覆盖你的进度）。
+
+请求体：
+
+```json
+{
+  "version": 2,
+  "updatedAt": "2026-12-04T16:05:00.000Z",
+  "book":  { "二年级上册|13": true },
+  "guide": { "三年级|5": { "i": true, "e": true } }
+}
+```
+
+服务端会做结构校验与规范化（只保留 `true` 标记、丢弃非法字段、`updatedAt` 非法则补当前时间），随后先写 `maths-progress.json.tmp` 再 `rename` 原子替换，进程中断不会留下半截文件。
+
+**响应**：
+
+| 状态码 | 说明 |
+|---|---|
+| `200` | `{ "ok": true, "savedAt": "...", "bytes": 123 }` |
+| `400` | JSON 无效，或 `version` 不是 2 |
+| `403` | 跨站写入 |
+| `413` | 请求体超过 2 MB |
+| `415` | `Content-Type` 不是 `application/json` |
+| `500` | 写盘失败 |
+
+**前端行为**：打开页面时先读 localStorage，再拉取本接口，按 `updatedAt` 决定用谁（服务器更新则覆盖本机，本机更新则自动推上去）；之后每次勾选都会防抖 600ms 自动 PUT，失败按 2s/4s/6s… 退避重试。
 
 ---
 

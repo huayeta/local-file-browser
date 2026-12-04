@@ -32,6 +32,7 @@
 - **URL hash 路由**：当前所在目录写入 URL（`#/2/学习`），刷新不丢位置，浏览器前进/后退可用，链接可直接分享/收藏
 - **滚动位置记忆**：刷新后自动回到之前的滚动位置（sessionStorage）
 - **⭐ 快捷访问栏**：config.json 配置常用文件夹，一键直达
+- **进度自动备份**：高思清单页（`/static/maths/index.html`）的勾选进度自动备份到服务端 `data/maths-progress.json`——本地一改即推送，打开页面按时间戳与服务器对账（谁新用谁），换浏览器或清缓存后打开自动恢复
 
 ### 稳定性与安全
 - 路径穿越防护：字符串前缀 + realpath 双重校验，符号链接也无法逃出根目录
@@ -60,10 +61,12 @@ node server.js
   "logRequests": true,
   "pdfPreloadPages": 3,
   "searchTimeoutMs": 10000,
-  "searchMaxDepth": 8,
+  "searchMaxDepth": 6,
   "searchMaxResults": 200,
   "ffmpegPath": "ffmpeg",
   "ffprobePath": "ffprobe",
+  "deleteSourceAfterTranscode": true,
+  "cloudVodServer": "",
   "roots": [
     { "name": "视频库", "path": "/Users/zhuhui/Movies" },
     { "name": "音乐库", "path": "/Users/zhuhui/Music" },
@@ -78,16 +81,17 @@ node server.js
 
 | 字段 | 说明 | 默认值 |
 |---|---|---|
-| `port` | 服务端口 | 3001 |
+| `port` | 服务端口 | 3002 |
 | `cacheTtlSeconds` | 目录列表缓存的兜底过期时间（秒） | 60 |
 | `logRequests` | 是否打印请求日志（时间/方法/URL/状态码/耗时） | true |
 | `pdfPreloadPages` | PDF 预加载页数（滑动窗口，公网慢链路可调大以获得无感翻页） | 3 |
 | `searchTimeoutMs` | 搜索整体超时（毫秒）。Windows 网络盘/大目录遍历慢时可调大，避免未遍历完即被截断导致搜不到 | 10000 |
-| `searchMaxDepth` | 搜索最大递归深度（层） | 8 |
+| `searchMaxDepth` | 搜索最大递归深度（层） | 6 |
 | `searchMaxResults` | 搜索返回结果上限（条） | 200 |
 | `ffmpegPath` | ffmpeg 可执行文件路径（视频转码用）。Windows 需填完整路径如 `C:\ffmpeg\bin\ffmpeg.exe` | ffmpeg |
 | `ffprobePath` | ffprobe 可执行文件路径（视频编码检测用） | ffprobe |
-| `cloudVodServer` | 云点播服务地址：完整 URL（如 `http://localhost:8787`）用指定地址；`"current"` 或 `"self"` 用当前页面 origin（需反向代理 `/vod/` 到云点播服务）；留空不启用云点播按钮 | 可选 |
+| `deleteSourceAfterTranscode` | 转码成功且产物校验通过后是否删除源文件（省空间）；设为 `false` 则保留源文件 | true |
+| `cloudVodServer` | 云点播服务地址：完整 URL（如 `http://localhost:8787`）用指定地址；`"current"` 或 `"self"` 用当前页面 origin（需反向代理 `/vod/` 到云点播服务）；留空不启用云点播按钮 | 空（不启用） |
 | `roots` | 根目录数组：`name` 显示名、`path` 本地绝对路径 | 必填 |
 | `shortcuts` | 快捷访问：`root` 根目录索引（对应 roots 顺序）、`path` 该根目录内的相对路径 | 可选 |
 
