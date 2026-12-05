@@ -182,7 +182,9 @@
     background: var(--panel2); border: 1px solid var(--border);
     color: var(--muted); border-radius: 6px; padding: 3px 10px;
     cursor: pointer; font-size: 12px;
+    display: inline-flex; align-items: center; gap: 4px;
   }
+  #player-fullscreen svg { width: 13px; height: 13px; display: block; fill: currentColor; }
   #player-fullscreen:hover { color: #fff; border-color: var(--accent); }
   #video-wrap { position: relative; }
   /* 全屏时右下角的大播放/暂停按钮（bottom 抬高避开原生控制条），外圈是播放进度环 */
@@ -191,13 +193,18 @@
     width: 84px; height: 84px;
     display: none; place-items: center;
     z-index: 10;
-    cursor: pointer;
+    cursor: grab;
+    touch-action: none;  /* 触屏拖拽时不触发页面滚动/缩放 */
     scale: 1;  /* 基线值：避免只在 :hover 时创建层叠上下文导致跳动 */
     transition: scale .15s ease-out;
   }
   /* 进度环与按钮一起缩放：环不会被放大的按钮盖住，动画完全同步 */
   #fs-play-wrap:hover { scale: 1.08; }
   #fs-play-wrap:active { scale: .95; }
+  /* 拖拽中：禁用 hover/active 缩放，避免按钮跟手时尺寸跳动 */
+  #fs-play-wrap.dragging,
+  #fs-play-wrap.dragging:hover,
+  #fs-play-wrap.dragging:active { scale: 1; cursor: grabbing; }
   /* 不支持独立 transform 属性的旧浏览器回退 */
   @supports not (scale: 1) {
     #fs-play-wrap { transition: transform .15s ease-out; }
@@ -206,13 +213,23 @@
   }
   #fs-play-toggle {
     width: 72px; height: 72px; border-radius: 50%;
-    border: 2px solid rgba(255,255,255,.7);
-    background: rgba(0,0,0,.55); color: #fff;
-    font-size: 30px; line-height: 1; cursor: pointer;
+    border: 1.5px solid rgba(255,255,255,.30);
+    background: rgba(0,0,0,.24); color: rgba(255,255,255,.88);
+    line-height: 1; cursor: pointer;
     display: flex; align-items: center; justify-content: center;
-    transition: background .15s;
+    transition: background .15s, border-color .15s, color .15s;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
-  #fs-play-toggle:hover { background: rgba(0,0,0,.8); }
+  #fs-play-toggle:hover,
+  #fs-play-toggle:focus-visible {
+    background: rgba(0,0,0,.48); border-color: rgba(255,255,255,.58); color: #fff;
+  }
+  /* 图标用内联 SVG：⏸ / ▶ 这类字符在 iOS 会被当 emoji 渲染成彩色大图，改成路径后各平台一致 */
+  #fs-play-toggle svg { width: 30px; height: 30px; display: block; fill: currentColor; }
+  #fs-play-toggle .ico-play { display: none; }
+  #fs-play-toggle.is-paused .ico-pause { display: none; }
+  #fs-play-toggle.is-paused .ico-play { display: block; transform: translateX(1.5px); }
   #fs-play-toggle:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 3px;
   }
@@ -274,13 +291,21 @@
   #fs-exit-toggle {
     position: absolute; right: 20px; top: 20px;
     width: 56px; height: 56px; border-radius: 50%;
-    border: 2px solid rgba(255,255,255,.7);
-    background: rgba(0,0,0,.55); color: #fff;
-    font-size: 22px; line-height: 1; cursor: pointer;
+    border: 1.5px solid rgba(255,255,255,.28);
+    background: rgba(0,0,0,.22); color: rgba(255,255,255,.86);
+    line-height: 1; cursor: pointer;
     display: none; align-items: center; justify-content: center;
-    z-index: 10; transition: background .15s, transform .1s;
+    z-index: 10;
+    transition: background .15s, border-color .15s, transform .1s, color .15s;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
-  #fs-exit-toggle:hover { background: rgba(0,0,0,.8); transform: scale(1.08); }
+  #fs-exit-toggle svg { width: 22px; height: 22px; display: block; fill: currentColor; }
+  #fs-exit-toggle:hover,
+  #fs-exit-toggle:focus-visible {
+    background: rgba(0,0,0,.48); border-color: rgba(255,255,255,.58); color: #fff;
+    transform: scale(1.08);
+  }
   #player-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
   /* 云点播播放器容器（embed.js Shadow DOM 渲染，样式与宿主隔离） */
   #cloud-player { width: 100%; max-height: 55vh; border-radius: 8px; overflow: hidden; background: #000; }
@@ -550,15 +575,23 @@
 <div id="player-overlay">
   <div id="player-head">
     <span id="player-title"></span>
-    <button id="player-fullscreen" title="全屏播放">⛶</button>
+    <button id="player-fullscreen" title="全屏播放">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+      <span id="fs-btn-label"></span>
+    </button>
     <button id="player-close">✕ 关闭</button>
   </div>
   <div id="video-wrap">
     <video id="player-video" controls preload="auto" style="display:none"></video>
-    <button id="fs-exit-toggle" title="退出全屏" style="display:none">⛶</button>
+    <button id="fs-exit-toggle" title="退出全屏" aria-label="退出全屏" style="display:none">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
+    </button>
     <div id="fs-play-wrap" style="display:none">
       <progress id="fs-progress-ring" value="0" max="100" aria-label="视频播放进度"></progress>
-      <button id="fs-play-toggle" title="播放/暂停">⏸</button>
+      <button id="fs-play-toggle" title="播放/暂停" aria-label="播放/暂停">
+        <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+        <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.2v13.6L19.2 12z"/></svg>
+      </button>
     </div>
   </div>
   <div id="cloud-player" style="display:none"></div>
@@ -2030,6 +2063,7 @@ async function openPlayer(e) {
     playAudioWithProbe(e);        // 先探测：解不了 → 提示「转换（M4A）」/下载
   }
   overlay.classList.add('show');
+  fsResetPos();   // 每次打开视频：播放按钮回到默认右下角
   overlay.scrollIntoView({ behavior: 'smooth', block: 'end' });
 }
 
@@ -2061,6 +2095,7 @@ const fsPlayWrap = $('fs-play-wrap');
 const fsProgressRing = $('fs-progress-ring');
 const fsExitToggle = $('fs-exit-toggle');
 const fullscreenBtn = $('player-fullscreen');
+const fsBtnLabel = $('fs-btn-label');
 
 function isFullscreen() {
   return !!(document.fullscreenElement ||
@@ -2084,11 +2119,19 @@ function toggleFullscreen() {
 
 function updateFullscreenUI() {
   const fs = isFullscreen();
-  fullscreenBtn.textContent = fs ? '⛶ 退出' : '⛶';
+  if (fsBtnLabel) fsBtnLabel.textContent = fs ? '退出' : '';
   fullscreenBtn.title = fs ? '退出全屏' : '全屏播放';
   fsPlayWrap.style.display = fs ? 'grid' : 'none';
-  fsExitToggle.style.display = fs ? 'block' : 'none';
-  if (fs) { syncPlayToggleIcon(); syncPlayProgress(); }
+  fsExitToggle.style.display = fs ? 'flex' : 'none';
+  // 进全屏只按当前值重新 clamp（不重置，重置时机是"打开视频"）
+  if (fs) {
+    fsApplyPos({
+      right: parseFloat(fsPlayWrap.style.right),
+      bottom: parseFloat(fsPlayWrap.style.bottom)
+    });
+    syncPlayToggleIcon();
+    syncPlayProgress();
+  }
 }
 
 fullscreenBtn.onclick = toggleFullscreen;
@@ -2106,14 +2149,83 @@ document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
 document.addEventListener('mozfullscreenchange', updateFullscreenUI);
 document.addEventListener('MSFullscreenChange', updateFullscreenUI);
 
-// 全屏时右下角大播放/暂停按钮：点击切换播放状态
-function syncPlayToggleIcon() {
-  fsPlayToggle.textContent = videoEl.paused ? '▶' : '⏸';
+// 全屏播放按钮可拖动：位置只在本次播放内有效，每次打开视频都回到默认右下角
+const FS_POS_DEFAULT = { right: 14, bottom: 94 };
+const FS_BTN_SIZE = 84;
+const FS_DRAG_THRESHOLD = 10;  // 位移超过 10px 才算拖拽，低于此值一律视为点击
+let fsDrag = null;             // { id, sx, sy, right, bottom, moved }
+
+function fsClamp(right, bottom) {
+  const w = videoWrap.clientWidth || window.innerWidth;
+  const h = videoWrap.clientHeight || window.innerHeight;
+  return {
+    right: Math.max(0, Math.min(right, Math.max(0, w - FS_BTN_SIZE))),
+    bottom: Math.max(0, Math.min(bottom, Math.max(0, h - FS_BTN_SIZE)))
+  };
 }
-fsPlayToggle.onclick = () => {
+function fsApplyPos(pos) {
+  const r = (pos && Number.isFinite(pos.right)) ? pos.right : FS_POS_DEFAULT.right;
+  const b = (pos && Number.isFinite(pos.bottom)) ? pos.bottom : FS_POS_DEFAULT.bottom;
+  const d = fsClamp(r, b);
+  fsPlayWrap.style.right = d.right + 'px';
+  fsPlayWrap.style.bottom = d.bottom + 'px';
+}
+// 恢复默认位置（每次打开视频时调用）
+function fsResetPos() {
+  fsDrag = null;
+  fsPlayWrap.classList.remove('dragging');
+  fsApplyPos(null);
+}
+// 播放/暂停：在 pointerup 里按"点没点动"判定，不再依赖 click 事件的时序
+function fsTogglePlay() {
   if (videoEl.paused) videoEl.play().catch(() => {});
   else videoEl.pause();
-};
+}
+// Pointer Events 一套代码覆盖鼠标 / 触屏 / 触控笔
+fsPlayWrap.addEventListener('pointerdown', (ev) => {
+  if (ev.button !== undefined && ev.button !== 0) return;   // 只响应主键
+  fsDrag = {
+    id: ev.pointerId, sx: ev.clientX, sy: ev.clientY,
+    right: parseFloat(fsPlayWrap.style.right) || FS_POS_DEFAULT.right,
+    bottom: parseFloat(fsPlayWrap.style.bottom) || FS_POS_DEFAULT.bottom,
+    moved: false
+  };
+  try { fsPlayWrap.setPointerCapture(ev.pointerId); } catch (e) {}
+  fsPlayWrap.classList.add('dragging');
+});
+fsPlayWrap.addEventListener('pointermove', (ev) => {
+  if (!fsDrag || ev.pointerId !== fsDrag.id) return;
+  const dx = ev.clientX - fsDrag.sx, dy = ev.clientY - fsDrag.sy;
+  if (!fsDrag.moved && Math.abs(dx) + Math.abs(dy) < FS_DRAG_THRESHOLD) return;
+  fsDrag.moved = true;
+  const pos = fsClamp(fsDrag.right - dx, fsDrag.bottom - dy);
+  fsPlayWrap.style.right = pos.right + 'px';
+  fsPlayWrap.style.bottom = pos.bottom + 'px';
+});
+fsPlayWrap.addEventListener('pointerup', (ev) => {
+  if (!fsDrag || ev.pointerId !== fsDrag.id) return;
+  const moved = fsDrag.moved;
+  fsDrag = null;
+  fsPlayWrap.classList.remove('dragging');
+  try { fsPlayWrap.releasePointerCapture(ev.pointerId); } catch (e) {}
+  if (!moved) fsTogglePlay();          // 没拖动 → 就是一次点击，立即切换，无需等待
+});
+fsPlayWrap.addEventListener('pointercancel', (ev) => {
+  if (!fsDrag || ev.pointerId !== fsDrag.id) return;
+  fsDrag = null;
+  fsPlayWrap.classList.remove('dragging');
+});
+fsApplyPos(null);
+
+// 全屏时右下角大播放/暂停按钮：图标用 SVG，切换 class 而非字符
+function syncPlayToggleIcon() {
+  fsPlayToggle.classList.toggle('is-paused', videoEl.paused);
+}
+// 指针事件已在 pointerup 处理；这里只补键盘（Enter / 空格）激活，避免重复触发
+fsPlayToggle.addEventListener('click', (ev) => {
+  if (window.PointerEvent) { if (ev.detail === 0) fsTogglePlay(); }
+  else fsTogglePlay();   // 无 Pointer Events 的老浏览器走 click
+});
 videoEl.addEventListener('play', syncPlayToggleIcon);
 videoEl.addEventListener('pause', syncPlayToggleIcon);
 
