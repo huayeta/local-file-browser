@@ -2104,11 +2104,17 @@ function isFullscreen() {
             document.msFullscreenElement);
 }
 
+// 退出全屏（标准 + 各内核前缀）
+function exitFullscreen() {
+  if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  else if (document.mozCancelFullScreen) document.mozCancelFullScreen();
+  else if (document.msExitFullscreen) document.msExitFullscreen();
+}
+
 function toggleFullscreen() {
   if (isFullscreen()) {
-    if (document.exitFullscreen) document.exitFullscreen();
-    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-    else if (document.mozCancelFullScreen) document.mozCancelFullScreen();
+    exitFullscreen();
   } else {
     if (videoWrap.requestFullscreen) videoWrap.requestFullscreen();
     else if (videoWrap.webkitRequestFullscreen) videoWrap.webkitRequestFullscreen();
@@ -2137,11 +2143,12 @@ function updateFullscreenUI() {
 fullscreenBtn.onclick = toggleFullscreen;
 
 // 全屏容器内的退出按钮：触屏无键盘也能退出
-fsExitToggle.onclick = () => {
-  if (document.exitFullscreen) document.exitFullscreen();
-  else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-  else if (document.mozCancelFullScreen) document.mozCancelFullScreen();
-};
+fsExitToggle.onclick = exitFullscreen;
+
+// 播放结束：若正处于全屏，自动退出全屏（loop 循环播放时不会触发 ended）
+videoEl.addEventListener('ended', () => {
+  if (isFullscreen()) exitFullscreen();
+});
 
 // 全屏状态变化（标准 + Safari/旧内核前缀）
 document.addEventListener('fullscreenchange', updateFullscreenUI);
