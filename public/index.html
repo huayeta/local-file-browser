@@ -381,6 +381,52 @@
   }
   #docx-body .docx-wrapper { background: transparent; padding: 0; }
   #docx-loading { color: #444; font-size: 14px; padding: 20px; }
+  /* 预览浮层通用「最小化」按钮（播放器 / PDF / 文本 / DOCX 共用一套样式） */
+  .ovl-min {
+    background: var(--panel2); border: 1px solid var(--border);
+    color: var(--muted); border-radius: 6px; padding: 3px 9px;
+    cursor: pointer; font-size: 12px; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 4px;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .ovl-min svg { width: 12px; height: 12px; display: block; fill: currentColor; }
+  .ovl-min:hover, .ovl-min:focus-visible { color: #fff; border-color: var(--accent); }
+  /* 最小化后的托盘：右下角纵向排列的小胶囊 */
+  #ovl-dock {
+    position: fixed; right: 16px; bottom: 16px; z-index: 150;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    pointer-events: none;
+  }
+  #ovl-dock:empty { display: none; }
+  .dock-item {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: 6px;
+    max-width: min(360px, 72vw);
+    padding: 4px 5px 4px 12px;
+    background: rgba(18, 24, 38, .96);
+    border: 1px solid var(--border); border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+    color: var(--text); font-size: 12px;
+  }
+  .dock-go {
+    flex: 1; min-width: 0;
+    display: flex; align-items: center; gap: 7px;
+    background: none; border: 0; padding: 4px 2px;
+    color: inherit; font: inherit; cursor: pointer;
+    text-align: left;
+  }
+  .dock-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 999px; }
+  .dock-ico { flex: none; opacity: .9; }
+  .dock-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dock-close {
+    flex: none; width: 24px; height: 24px; border-radius: 50%;
+    border: 1px solid var(--border); background: transparent; color: var(--muted);
+    cursor: pointer; font-size: 12px; line-height: 1;
+    display: grid; place-items: center;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .dock-close:hover { color: #fff; border-color: var(--accent); }
   /* 下载确认弹窗：文件格式不支持预览 / 预览失败时询问是否下载 */
   #dlg-mask {
     position: fixed; inset: 0; z-index: 200; display: none;
@@ -504,6 +550,11 @@
     #player-overlay { padding: 10px 12px; }
     #text-overlay { padding: 10px 12px 14px; }
     #text-content { padding: 10px; font-size: 12px; }
+    /* 窄屏：最小化按钮只留图标，避免顶部标题被挤压 */
+    .ovl-min { padding: 4px 8px; }
+    .ovl-min span { display: none; }
+    #ovl-dock { right: 12px; bottom: 12px; }
+    .dock-item { max-width: 78vw; }
     .empty, #loading { padding: 28px; }
     /* PDF 控制栏窄屏适配：允许换行成两行，确保上一页/下一页可见 */
     #pdf-controls {
@@ -563,6 +614,10 @@
   <div id="docx-head">
     <span id="docx-title"></span>
     <a id="docx-download" href="#" target="_blank" rel="noopener noreferrer">⬇ 下载</a>
+    <button class="ovl-min" data-min="docx-overlay" title="最小化" aria-label="最小化">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v2H5z"/></svg>
+      <span>最小化</span>
+    </button>
     <button id="docx-close">✕ 关闭</button>
   </div>
   <div id="docx-body">
@@ -578,6 +633,10 @@
     <button id="player-fullscreen" title="全屏播放">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
       <span id="fs-btn-label"></span>
+    </button>
+    <button class="ovl-min" data-min="player-overlay" title="最小化（继续播放）" aria-label="最小化">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v2H5z"/></svg>
+      <span>最小化</span>
     </button>
     <button id="player-close">✕ 关闭</button>
   </div>
@@ -626,6 +685,10 @@
 <div id="text-overlay">
   <div id="text-head">
     <span id="text-title"></span>
+    <button class="ovl-min" data-min="text-overlay" title="最小化" aria-label="最小化">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v2H5z"/></svg>
+      <span>最小化</span>
+    </button>
     <button id="text-close">✕ 关闭</button>
   </div>
   <pre id="text-content">加载中...</pre>
@@ -637,6 +700,10 @@
   <div id="pdf-head">
     <span id="pdf-title"></span>
     <a id="pdf-open-new" href="#" target="_blank" rel="noopener noreferrer">↗ 新窗口打开</a>
+    <button class="ovl-min" data-min="pdf-overlay" title="最小化" aria-label="最小化">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v2H5z"/></svg>
+      <span>最小化</span>
+    </button>
     <button id="pdf-close">✕ 关闭</button>
   </div>
   <div id="pdf-body">
@@ -658,6 +725,9 @@
   </div>
   <div id="pdf-hint"></div>
 </div>
+
+<!-- 最小化托盘：收起后的预览窗口以小胶囊形式停靠在这里 -->
+<div id="ovl-dock"></div>
 
 <script>
 // ============================================================
@@ -2062,6 +2132,7 @@ async function openPlayer(e) {
     audioFailTarget = e;          // 播放失败时据此提示
     playAudioWithProbe(e);        // 先探测：解不了 → 提示「转换（M4A）」/下载
   }
+  ovlReset('player-overlay');
   overlay.classList.add('show');
   fsResetPos();   // 每次打开视频：播放按钮回到默认右下角
   overlay.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -2082,6 +2153,7 @@ function closePlayer() {
   videoEl.pause(); videoEl.src = '';
   audioEl.pause(); audioEl.src = '';
   overlay.classList.remove('show');
+  ovlReset('player-overlay');
 }
 
 $('player-close').onclick = closePlayer;
@@ -2322,6 +2394,7 @@ async function openTextPreview(e) {
   $('text-title').textContent = '📝 ' + e.name;
   $('text-hint').textContent = '';
   textContentEl.textContent = '加载中...';
+  ovlReset('text-overlay');
   textOverlay.classList.add('show');
   try {
     const res = await fetch(fileUrl(e));
@@ -2337,6 +2410,7 @@ async function openTextPreview(e) {
 function closeTextPreview() {
   textOverlay.classList.remove('show');
   textContentEl.textContent = '';
+  ovlReset('text-overlay');
 }
 
 $('text-close').onclick = closeTextPreview;
@@ -2364,6 +2438,7 @@ async function openPdfPreview(e) {
   $('pdf-hint').textContent = '';
   pdfLoadingEl.style.display = 'block';
   pdfCanvas.style.display = 'none';
+  ovlReset('pdf-overlay');
   pdfOverlay.classList.add('show');
 
   // 重置分页状态：切换文件时不沿用上一个 PDF 的页码
@@ -2465,6 +2540,7 @@ function preloadPdfPages() {
 
 function closePdfPreview() {
   pdfOverlay.classList.remove('show');
+  ovlReset('pdf-overlay');
   if (pdfLoadTask) { try { pdfLoadTask.destroy(); } catch (err) {} }
   pdfDoc = null;
   pdfLoadTask = null;
@@ -2611,6 +2687,7 @@ async function openDocxPreview(e) {
   loading.id = 'docx-loading';
   loading.textContent = '📄 正在渲染 Word 文档…';
   docxContent.appendChild(loading);
+  ovlReset('docx-overlay');
   docxOverlay.classList.add('show');
   try {
     await loadDocxLib();
@@ -2638,12 +2715,120 @@ async function openDocxPreview(e) {
 function closeDocxPreview() {
   docxLoadSeq++;                 // 使进行中的渲染结果失效
   docxOverlay.classList.remove('show');
+  ovlReset('docx-overlay');
   docxContent.replaceChildren();
   docxStyle.textContent = '';
 }
 $('docx-close').onclick = closeDocxPreview;
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && docxOverlay.classList.contains('show')) closeDocxPreview();
+});
+
+// ============================================================
+// 预览浮层「最小化」
+//   点右上角「最小化」→ 浮层收起成右下角小胶囊；内容不销毁，
+//   视频/音频继续播放（这就是最小化的主要用途：边看文件边听）。
+//   点胶囊展开，胶囊右侧 ✕ 直接关闭该预览。
+// ============================================================
+const ovlDock = $('ovl-dock');
+const OVL_SPECS = {
+  'player-overlay': { icon: '🎬', titleId: 'player-title', close: closePlayer },
+  'pdf-overlay': { icon: '📄', titleId: 'pdf-title', close: closePdfPreview },
+  'text-overlay': { icon: '📝', titleId: 'text-title', close: closeTextPreview },
+  'docx-overlay': { icon: '📄', titleId: 'docx-title', close: closeDocxPreview },
+};
+const dockItems = new Map();   // overlayId → { item, nameEl }
+
+function overlayTitle(id) {
+  const spec = OVL_SPECS[id];
+  const titleEl = spec && $(spec.titleId);
+  const text = (titleEl && titleEl.textContent || '').trim();
+  return text || (spec ? spec.icon : '预览');
+}
+
+function createDockItem(id) {
+  const spec = OVL_SPECS[id];
+  const item = document.createElement('div');
+  item.className = 'dock-item';
+  item.dataset.for = id;
+
+  const go = document.createElement('button');
+  go.type = 'button';
+  go.className = 'dock-go';
+  go.title = '展开预览';
+
+  const ico = document.createElement('span');
+  ico.className = 'dock-ico';
+  ico.setAttribute('aria-hidden', 'true');
+  ico.textContent = spec.icon;
+
+  const name = document.createElement('span');
+  name.className = 'dock-name';
+
+  go.append(ico, name);
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'dock-close';
+  close.title = '关闭';
+  close.setAttribute('aria-label', '关闭这个预览');
+  close.textContent = '✕';
+
+  go.onclick = () => restoreOverlay(id);
+  close.onclick = (ev) => {
+    ev.stopPropagation();
+    spec.close();          // 关掉浮层（close* 内部会调 ovlReset 清掉胶囊）
+  };
+
+  item.append(go, close);
+  return { item, name };
+}
+
+function clearDockItem(id) {
+  const entry = dockItems.get(id);
+  if (!entry) return;
+  entry.item.remove();
+  dockItems.delete(id);
+}
+
+// 收起浮层：只移除 .show，保留 DOM 与播放状态
+function minimizeOverlay(id) {
+  const el = $(id);
+  if (!el || !el.classList.contains('show')) return;
+  el.classList.remove('show');
+  el.dataset.minimized = '1';
+
+  let entry = dockItems.get(id);
+  if (!entry) {
+    entry = createDockItem(id);
+    dockItems.set(id, entry);
+    ovlDock.appendChild(entry.item);
+  }
+  entry.name.textContent = overlayTitle(id);
+  // 标题可能随后才写入（如 PDF 先显示加载中），下一帧再同步一次
+  requestAnimationFrame(() => {
+    if (dockItems.get(id) === entry) entry.name.textContent = overlayTitle(id);
+  });
+}
+
+// 展开浮层
+function restoreOverlay(id) {
+  const el = $(id);
+  if (!el) return;
+  clearDockItem(id);
+  delete el.dataset.minimized;
+  el.classList.add('show');
+}
+
+// 打开 / 关闭浮层时清掉最小化残留，避免胶囊指向已关闭的窗口
+function ovlReset(id) {
+  const el = $(id);
+  if (el) delete el.dataset.minimized;
+  clearDockItem(id);
+}
+
+document.querySelectorAll('.ovl-min').forEach((btn) => {
+  btn.onclick = () => minimizeOverlay(btn.dataset.min);
 });
 
 // ============================================================
