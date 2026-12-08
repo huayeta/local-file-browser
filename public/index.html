@@ -171,7 +171,40 @@
   .item.dir .name { color: var(--dir); font-weight: 600; }
 
   /* ---- 批量选择：勾选多个音视频，一次性加入音乐台 ---- */
-  #list-tools { display: flex; justify-content: flex-end; margin: -6px 0 8px; }
+  #list-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: -6px 0 8px; }
+  #filter-btn {
+    flex: none; width: 32px; height: 32px; display: inline-grid; place-items: center;
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--muted); cursor: pointer; transition: border-color .15s ease, color .15s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #filter-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  #filter-btn:hover { border-color: var(--accent); color: var(--text); }
+  #filter-btn.is-on { border-color: var(--accent); color: var(--accent); }
+  /* 筛选框：点放大镜后展开，占据工具行剩余宽度 */
+  #filter-box {
+    display: none; align-items: center; gap: 6px; min-width: 0;
+    flex: 1 1 auto; max-width: 320px; padding: 1px 6px 1px 8px;
+    background: var(--panel2); border: 1px solid var(--accent); border-radius: 8px;
+  }
+  #filter-box.show { display: flex; }
+  #filter-input {
+    flex: 1 1 auto; min-width: 0; background: none; border: none; outline: none;
+    color: var(--text); font-size: 13px; font-family: inherit; padding: 6px 0;
+  }
+  #filter-input::placeholder { color: var(--muted); }
+  #filter-input::-webkit-search-cancel-button { display: none; }
+  #filter-count {
+    flex: none; font-size: 11px; color: var(--muted); white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  #filter-clear {
+    flex: none; background: none; border: none; color: var(--muted);
+    font-size: 13px; cursor: pointer; padding: 3px 5px; border-radius: 6px; font-family: inherit;
+  }
+  #filter-clear:hover { color: #fff; background: var(--panel); }
+  /* 筛选时高亮命中的关键词 */
+  .item .name mark, .search-result-path mark { background: var(--dir); color: #1a1a1a; border-radius: 2px; padding: 0 1px; }
   #pick-btn {
     display: inline-flex; align-items: center; gap: 6px;
     background: var(--panel2); border: 1px solid var(--border); color: var(--text);
@@ -911,6 +944,14 @@
   <div id="breadcrumb"></div>
   <div id="loading">加载中...</div>
   <div id="list-tools">
+    <button id="filter-btn" type="button" title="在当前列表里筛选（前端即时过滤）" aria-expanded="false" aria-controls="filter-box">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8 20.5 20.5"/></svg>
+    </button>
+    <div id="filter-box" role="search">
+      <input id="filter-input" type="search" placeholder="在当前列表里筛选…" autocomplete="off" aria-label="在当前列表里筛选">
+      <span id="filter-count"></span>
+      <button id="filter-clear" type="button" title="清空筛选（Esc）" aria-label="清空筛选">✕</button>
+    </div>
     <button id="pick-btn" type="button" title="勾选多个音视频，一次性加入开心音乐台">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
       <span>批量加入音乐台</span>
@@ -1492,23 +1533,103 @@ $('sort-name').onclick = () => setSort('name');
 $('sort-size').onclick = () => setSort('size');
 $('sort-mtime').onclick = () => setSort('mtime');
 
+// ============================================================
+// 列表内筛选：纯前端，在「当前列表」里即时过滤，不发任何请求
+//   · 放大镜按钮展开输入框，边打边筛
+//   · ✕ / Esc 一键清空关键词
+// ============================================================
+let listFilter = '';      // 规范化后的关键词（小写、去首尾空格）
+let listFilterRaw = '';   // 原样关键词（显示用）
+
+function listFilterMatch(e) {
+  if (!listFilter) return true;
+  return ((e.name || '') + ' ' + (e.path || '')).toLowerCase().includes(listFilter);
+}
+
+// 命中片段高亮（先切分再转义，避免实体被切坏）
+function listFilterHighlight(name) {
+  if (!listFilter) return escapeHtml(name);
+  const idx = String(name).toLowerCase().indexOf(listFilter);
+  if (idx < 0) return escapeHtml(name);
+  return escapeHtml(name.slice(0, idx))
+    + '<mark>' + escapeHtml(name.slice(idx, idx + listFilter.length)) + '</mark>'
+    + escapeHtml(name.slice(idx + listFilter.length));
+}
+
+function listFilterSync(total, shown) {
+  const box = $('filter-box');
+  const on = box.classList.contains('show');
+  $('filter-btn').classList.toggle('is-on', on || listFilter.length > 0);
+  $('filter-btn').setAttribute('aria-expanded', on ? 'true' : 'false');
+  $('filter-count').textContent = listFilter ? shown + '/' + total : '';
+}
+
+function listFilterOpen(open) {
+  $('filter-box').classList.toggle('show', open);
+  listFilterSync(0, 0);
+  const input = $('filter-input');
+  if (open) {
+    input.focus();
+    input.select();
+  } else {
+    input.blur();
+  }
+}
+
+function listFilterSet(value) {
+  listFilterRaw = String(value || '').trim();
+  listFilter = listFilterRaw.toLowerCase();
+  if (searchMode) renderSearchResults(); else renderList();
+}
+
+// 清空关键词（保留输入框展开，方便继续筛）
+function listFilterClear(refocus) {
+  $('filter-input').value = '';
+  listFilterSet('');
+  if (refocus) $('filter-input').focus();
+}
+
+// "没有匹配"占位：带一个清空按钮
+function listFilterEmptyNode() {
+  const li = document.createElement('li');
+  li.className = 'empty';
+  li.innerHTML = '🔍 当前列表里没有匹配「' + escapeHtml(listFilterRaw) + '」的条目';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = '清空筛选';
+  btn.style.cssText = 'margin-left:8px;background:var(--panel2);border:1px solid var(--border);'
+    + 'color:var(--accent);border-radius:6px;padding:2px 10px;cursor:pointer;font-size:12px;font-family:inherit;';
+  btn.onclick = () => listFilterClear(true);
+  li.appendChild(btn);
+  return li;
+}
+
 function renderList() {
   loadingEl.style.display = 'none';
   listHeadEl.style.display = 'grid';   // 目录视图显示表头
   fileListEl.innerHTML = '';
   if (entries.length === 0) {
     fileListEl.innerHTML = '<li class="empty">📂 此文件夹为空</li>';
+    listFilterSync(0, 0);
     return;
   }
   renderSortHead();
-  sortEntries(entries).forEach(e => {
+  const all = sortEntries(entries);
+  const shown = listFilter ? all.filter(listFilterMatch) : all;
+  listFilterSync(all.length, shown.length);
+  if (shown.length === 0) {
+    fileListEl.appendChild(listFilterEmptyNode());
+    musicPickSync();
+    return;
+  }
+  shown.forEach(e => {
     const li = document.createElement('li');
     // 访问过的文件/目录加 .visited 类（淡紫色标识）
     li.className = 'item row ' + e.kind + (isVisited(e) ? ' visited' : '');
     li.innerHTML = `
       <span class="icon">${ICONS[e.kind] || '📦'}</span>
       <span class="pick-box" aria-hidden="true">✓</span>
-      <span class="name">${escapeHtml(e.name)}</span>
+      <span class="name">${listFilterHighlight(e.name)}</span>
       <span class="meta">${formatMtime(e.mtime)}</span>
       <span class="meta">${e.isDir ? '' : formatSize(e.size)}</span>
     `;
@@ -1994,9 +2115,15 @@ function renderSearchResults() {
   fileListEl.innerHTML = '';
 
   const type = searchTypeSel.value;
-  const list = type ? searchResults.filter(r => r.kind === type) : searchResults;
+  const typed = type ? searchResults.filter(r => r.kind === type) : searchResults;
+  const list = listFilter ? typed.filter(listFilterMatch) : typed;
+  listFilterSync(typed.length, list.length);
 
   if (list.length === 0) {
+    if (listFilter) {
+      fileListEl.appendChild(listFilterEmptyNode());
+      return;
+    }
     if (searchTimedOut) {
       // 区分"遍历超时"与"真的没有匹配"：超时时给一个真的能用的清除入口
       fileListEl.innerHTML = '<li class="empty">⚠️ 搜索超时（目录较大或网络较慢），遍历未完成。'
@@ -3837,6 +3964,43 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
+// 列表内筛选：放大镜展开输入框（关闭时清空），边打边筛，✕/Esc 一键清空
+$('filter-btn').onclick = () => {
+  if ($('filter-box').classList.contains('show')) {
+    listFilterClear(false);
+    listFilterOpen(false);
+  } else {
+    listFilterOpen(true);
+  }
+};
+let filterDebounce = 0;
+$('filter-input').addEventListener('input', (ev) => {
+  const v = ev.target.value;
+  clearTimeout(filterDebounce);
+  filterDebounce = setTimeout(() => listFilterSet(v), 120);
+});
+$('filter-input').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    ev.stopPropagation();      // 别让 Esc 冒泡去关音乐台
+    clearTimeout(filterDebounce);
+    listFilterClear(true);
+  } else if (ev.key === 'Enter') {
+    ev.preventDefault();
+    clearTimeout(filterDebounce);
+    listFilterSet(ev.target.value);
+  }
+});
+$('filter-clear').onclick = () => { clearTimeout(filterDebounce); listFilterClear(true); };
+// 失去焦点时：框里是空的就自动收起来（有内容则保留，筛选继续生效）
+$('filter-input').addEventListener('blur', () => {
+  setTimeout(() => {
+    if ($('filter-input').value.trim() !== '') return;   // 有内容 → 不收
+    clearTimeout(filterDebounce);
+    listFilterClear(false);   // 顺手把可能还没落地的筛选也清掉
+    listFilterOpen(false);
+  }, 120);   // 让「点 ✕ / 点放大镜 / 点清空筛选」等点击先进来
+});
+
 $('pick-btn').onclick = () => musicPickStart(!musicPicking);
 $('pick-all').onclick = musicPickAll;
 $('pick-clear').onclick = () => { musicPicked.clear(); musicPickSync(); };
@@ -3991,7 +4155,12 @@ musicSeekEl.addEventListener('input', () => {
 document.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
   if ($('music-dlg').classList.contains('show')) { musicDlgClose(); return; }
-  if (musicPicking) { musicPickStart(false); return; }   // 先退出批量选择
+  if ($('filter-box').classList.contains('show')) {   // 先收筛选框
+    listFilterClear(false);
+    listFilterOpen(false);
+    return;
+  }
+  if (musicPicking) { musicPickStart(false); return; }   // 再退出批量选择
   if (musicPanel.classList.contains('open')) musicOpenPanel(false);
 });
 
