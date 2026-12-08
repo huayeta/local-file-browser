@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>📂 本地文件浏览器</title>
+<link rel="icon" href="/local/static/favicon.ico" sizes="16x16 32x32 48x48 64x64">
+<link rel="icon" type="image/svg+xml" href="/local/static/favicon.svg">
+<link rel="apple-touch-icon" href="/local/static/favicon.ico">
 <style>
   :root {
     --bg: #0f1420;
@@ -151,6 +154,71 @@
   .item .name { flex: 1; font-size: 14px; word-break: break-all; }
   .item .meta { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; flex-shrink: 0; }
   .item.dir .name { color: var(--dir); font-weight: 600; }
+
+  /* ---- 批量选择：勾选多个音视频，一次性加入音乐台 ---- */
+  #list-tools { display: flex; justify-content: flex-end; margin: -6px 0 8px; }
+  #pick-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 13px;
+    font-family: inherit; transition: border-color .15s ease, color .15s ease;
+  }
+  #pick-btn:hover { border-color: var(--accent); }
+  #pick-btn svg { width: 14px; height: 14px; fill: currentColor; flex-shrink: 0; }
+  #pick-btn.is-on { border-color: var(--accent); color: var(--accent); background: transparent; }
+  /* 选择态：首列图标的位置换成勾选框（绝对定位，不占网格列，列宽不会错位） */
+  .item { position: relative; }
+  .item .pick-box { display: none; }
+  body.picking .item .icon { visibility: hidden; }   /* 用 hidden 不用 none：网格列不能塌，否则整行错位 */
+  body.picking .item .pick-box {
+    display: grid; place-items: center; position: absolute; left: 14px; top: 50%;
+    transform: translateY(-50%);
+    width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--border);
+    background: var(--panel2); color: transparent; font-size: 13px; line-height: 1;
+  }
+  body.picking .item.picked { border-color: var(--accent); background: var(--panel2); }
+  body.picking .item.picked .pick-box { background: var(--accent); border-color: var(--accent); color: #08111f; }
+  body.picking .item.pick-off { opacity: .34; }
+  body.picking .item.pick-off:hover { transform: none; border-color: var(--border); background: var(--panel); }
+  body.picking #music-mini { bottom: 84px; }   /* 别被选择条压住 */
+  #pick-bar {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: none; align-items: center; gap: 8px; z-index: 165;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
+    padding: 7px 8px 7px 16px; box-shadow: 0 12px 32px rgba(0,0,0,.5);
+    font-size: 13px; color: var(--text); max-width: calc(100vw - 24px);
+  }
+  #pick-bar.show { display: flex; }
+  #pick-count { color: var(--muted); white-space: nowrap; }
+  #pick-count b { color: var(--accent); }
+  #pick-bar button {
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 999px; padding: 6px 12px; cursor: pointer; font-size: 12px;
+    font-family: inherit; white-space: nowrap;
+  }
+  #pick-bar button:hover:not(:disabled) { border-color: var(--accent); }
+  #pick-bar button:disabled { opacity: .45; cursor: not-allowed; }
+  #pick-bar button.primary { background: var(--accent); border-color: var(--accent); color: #08111f; font-weight: 600; }
+  #pick-exit { padding: 6px 10px; }
+  #toast {
+    position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 10px);
+    background: var(--panel2); border: 1px solid var(--accent); color: var(--text);
+    padding: 10px 18px; border-radius: 999px; font-size: 13px; z-index: 500;
+    opacity: 0; pointer-events: none; max-width: calc(100vw - 32px); text-align: center;
+    transition: opacity .18s ease, transform .18s ease;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 640px) {
+    /* 窄屏：固定宽度 + 换行，第一行显示选了几个，第二行放按钮 */
+    #pick-bar {
+      width: min(330px, calc(100vw - 24px));
+      bottom: 12px; gap: 8px; padding: 10px 12px;
+      flex-wrap: wrap; justify-content: center; border-radius: 16px;
+    }
+    #pick-count { flex-basis: 100%; text-align: center; }
+    #pick-bar button { padding: 8px 10px; font-size: 12px; }
+    #toast { bottom: 150px; }
+  }
   .item.video .name { color: var(--video); }
   .item.audio .name { color: var(--audio); }
   .item.pdf .name { color: var(--pdf); }
@@ -427,6 +495,219 @@
     -webkit-tap-highlight-color: transparent;
   }
   .dock-close:hover { color: #fff; border-color: var(--accent); }
+
+  /* ===== 开心音乐台（音频/视频统一当音频播放） ===== */
+  .head-btn {
+    background: var(--panel2); border: 1px solid var(--border);
+    color: var(--muted); border-radius: 6px; padding: 3px 8px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  .head-btn svg { width: 14px; height: 14px; display: block; fill: currentColor; }
+  .head-btn:hover, .head-btn:focus-visible { color: #fff; border-color: var(--accent); }
+  .head-btn.active { color: #fff; border-color: var(--accent); background: rgba(79, 140, 255, .18); }
+
+  #music-btn { padding: 4px 10px; }
+  #music-btn .ico-note { width: 14px; height: 14px; }
+  #music-badge { font-size: 11px; opacity: .85; font-variant-numeric: tabular-nums; }
+
+  /* 右下角之外，左下角是最小化播放条 */
+  #music-mini {
+    position: fixed; left: 16px; bottom: 16px; z-index: 150;
+    display: flex; align-items: center; gap: 8px;
+    max-width: min(420px, 80vw); padding: 5px 10px 5px 6px;
+    background: rgba(18, 24, 38, .96);
+    border: 1px solid var(--border); border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+    overflow: hidden;
+  }
+  #music-mini[hidden] { display: none; }
+  .music-mini-title {
+    flex: 1; min-width: 0; font-size: 12px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #music-mini-open {
+    flex: none; background: none; border: 1px solid var(--border);
+    color: var(--muted); border-radius: 999px; padding: 3px 10px;
+    font-size: 12px; cursor: pointer; white-space: nowrap;
+  }
+  #music-mini-open:hover { color: #fff; border-color: var(--accent); }
+  #music-mini-close {
+    flex: none; background: none; border: none; color: var(--muted);
+    font-size: 14px; line-height: 1; cursor: pointer; padding: 5px 7px;
+    border-radius: 50%; font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #music-mini-close:hover { color: #fff; background: var(--panel2); }
+  #music-mini-bar {
+    position: absolute; left: 0; bottom: 0; height: 2px;
+    width: 0; background: var(--accent); opacity: .85;
+  }
+
+  .music-icon-btn {
+    flex: none; width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid var(--border); background: var(--panel2);
+    color: var(--text); cursor: pointer; display: inline-grid; place-items: center;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .music-icon-btn svg { width: 16px; height: 16px; display: block; fill: currentColor; }
+  .music-icon-btn .ico-play { display: none; }
+  .music-icon-btn.is-paused .ico-pause { display: none; }
+  .music-icon-btn.is-paused .ico-play { display: block; transform: translateX(1px); }
+  .music-icon-btn:hover { border-color: var(--accent); color: #fff; }
+
+  #music-panel {
+    position: fixed; top: 0; right: 0; bottom: 0;
+    width: min(390px, 94vw); z-index: 160;
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 14px;
+    background: rgba(12, 17, 28, .98);
+    border-left: 1px solid var(--border);
+    transform: translateX(103%); visibility: hidden;
+    transition: transform .22s ease, visibility 0s linear .22s;
+  }
+  #music-panel.open {
+    transform: none; visibility: visible;
+    transition: transform .22s ease, visibility 0s;
+  }
+  #music-head { display: flex; align-items: center; gap: 8px; }
+  .music-title { flex: 1; font-size: 14px; font-weight: 600; white-space: nowrap; }
+  #music-mode, #music-clear {
+    background: var(--panel2); border: 1px solid var(--border);
+    color: var(--muted); border-radius: 6px; padding: 4px 9px;
+    cursor: pointer; font-size: 12px; white-space: nowrap;
+  }
+  #music-mode:hover, #music-clear:hover { color: #fff; border-color: var(--accent); }
+  #music-close {
+    flex: none; width: 28px; height: 28px; border-radius: 50%;
+    border: 1px solid var(--border); background: transparent;
+    color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1;
+    display: grid; place-items: center;
+  }
+  #music-close:hover { color: #fff; border-color: var(--accent); }
+  #music-now {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--panel);
+  }
+  #music-now-title {
+    font-size: 13px; line-height: 1.4;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  #music-controls { display: flex; align-items: center; justify-content: center; gap: 14px; }
+  #music-play { width: 44px; height: 44px; }
+  #music-play svg { width: 20px; height: 20px; }
+  /* 倍速 / 定时：图标按钮，激活时图标右边带个小字（倍率 / 倒计时） */
+  .music-tool {
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+    gap: 5px; height: 34px; min-width: 34px; padding: 0 8px;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: transparent; color: var(--muted); cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: border-color .15s ease, color .15s ease;
+  }
+  .music-tool svg { width: 16px; height: 16px; flex: none; }
+  .music-tool span {
+    font-size: 11px; line-height: 1; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .music-tool span[hidden] { display: none; }
+  .music-tool:hover { color: var(--text); border-color: var(--accent); }
+  .music-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .music-tool.is-on { color: var(--accent); border-color: var(--accent); }
+  /* 音乐台设置弹窗（倍速 / 定时） */
+  #music-dlg {
+    position: fixed; inset: 0; z-index: 300; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(6, 9, 16, .68); backdrop-filter: blur(2px);
+  }
+  #music-dlg.show { display: flex; }
+  #music-dlg-box {
+    width: min(330px, calc(100vw - 32px));
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 18px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .55);
+  }
+  #music-dlg-title { font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 12px; }
+  #music-dlg-body { display: flex; flex-direction: column; gap: 10px; }
+  .mdlg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .mdlg-chip {
+    padding: 9px 2px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+    font-size: 12px; font-variant-numeric: tabular-nums;
+  }
+  .mdlg-chip:hover { border-color: var(--accent); }
+  .mdlg-chip.on {
+    border-color: var(--accent); color: var(--accent);
+    background: rgba(79, 140, 255, .16);
+  }
+  .mdlg-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--text); cursor: pointer;
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--panel2);
+  }
+  .mdlg-row.on { border-color: var(--accent); }
+  .mdlg-row input[type="radio"] { accent-color: var(--accent); margin: 0; }
+  #music-dlg-min {
+    width: 76px; padding: 5px 8px; font-size: 13px;
+    color: var(--text); background: var(--panel);
+    border: 1px solid var(--border); border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  #music-dlg-min:disabled { opacity: .45; }
+  .mdlg-note { font-size: 11px; color: var(--muted); line-height: 1.6; }
+  #music-dlg-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+  #music-dlg-actions button {
+    border-radius: 7px; padding: 7px 16px; font-size: 13px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--panel2); color: var(--muted);
+  }
+  #music-dlg-actions button:hover { color: #fff; border-color: var(--accent); }
+  #music-dlg-ok { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; }
+  #music-dlg-ok:hover { color: #06121f; filter: brightness(1.08); }
+  #music-progress { display: flex; align-items: center; gap: 8px; }
+  #music-seek { flex: 1; accent-color: var(--accent); cursor: pointer; min-width: 0; }
+  #music-time {
+    font-size: 11px; color: var(--muted); white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  #music-hint { font-size: 12px; color: var(--muted); min-height: 1em; }
+  #music-list {
+    flex: 1; min-height: 0; overflow: auto; list-style: none;
+    display: flex; flex-direction: column; gap: 6px; padding-right: 2px;
+  }
+  .music-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--panel2); cursor: pointer;
+  }
+  .music-row:hover { border-color: var(--accent); }
+  .music-row.playing { border-color: var(--accent); background: rgba(79, 140, 255, .16); }
+  .mrow-idx {
+    flex: none; width: 20px; text-align: right;
+    font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .mrow-name {
+    flex: 1; min-width: 0; font-size: 13px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .mrow-dur {
+    flex: none; width: 44px; text-align: right;
+    font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .mrow-del {
+    flex: none; width: 24px; height: 24px; border-radius: 50%;
+    border: 1px solid var(--border); background: transparent;
+    color: var(--muted); cursor: pointer; font-size: 12px; line-height: 1;
+    display: grid; place-items: center;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mrow-del:hover { color: #fff; border-color: var(--accent); }
+  .music-empty {
+    padding: 18px 12px; font-size: 12px; line-height: 1.7; color: var(--muted);
+    border: 1px dashed var(--border); border-radius: 8px;
+  }
   /* 下载确认弹窗：文件格式不支持预览 / 预览失败时询问是否下载 */
   #dlg-mask {
     position: fixed; inset: 0; z-index: 200; display: none;
@@ -571,6 +852,10 @@
 <header>
   <h1>📂 本地文件浏览器</h1>
   <a class="nav-link" href="/local/static/maths/index.html">📊 课本⇄导引对接表</a>
+  <button id="music-btn" type="button" title="打开开心音乐台" aria-expanded="false" aria-controls="music-panel">
+    <svg class="ico-note" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+    <span>音乐台</span><span id="music-badge"></span>
+  </button>
   <div id="roots-bar"><span style="color:var(--muted);font-size:13px">加载根目录...</span></div>
   <div id="shortcuts-bar" style="display:none"></div>
   <div id="search-box">
@@ -600,6 +885,12 @@
 <main>
   <div id="breadcrumb"></div>
   <div id="loading">加载中...</div>
+  <div id="list-tools">
+    <button id="pick-btn" type="button" title="勾选多个音视频，一次性加入开心音乐台">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+      <span>批量加入音乐台</span>
+    </button>
+  </div>
   <div id="list-head">
     <span class="head-icon"></span>
     <button class="head-cell" id="sort-name" title="按名称排序">名称<span class="arrow"></span></button>
@@ -608,6 +899,15 @@
   </div>
   <ul id="file-list"></ul>
 </main>
+
+<!-- 批量加入音乐台：底部操作条 -->
+<div id="pick-bar" role="toolbar" aria-label="批量加入音乐台">
+  <span id="pick-count">已选 <b>0</b> 首</span>
+  <button id="pick-all" type="button" title="选中当前视图里的全部音视频">全选</button>
+  <button id="pick-clear" type="button" title="清空已选">清空</button>
+  <button id="pick-add" type="button" class="primary" disabled>加入音乐台</button>
+  <button id="pick-exit" type="button" title="退出选择（Esc）" aria-label="退出选择">✕</button>
+</div>
 
 <!-- DOCX 预览浮层 -->
 <div id="docx-overlay">
@@ -633,6 +933,9 @@
     <button id="player-fullscreen" title="全屏播放">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
       <span id="fs-btn-label"></span>
+    </button>
+    <button id="player-add-music" class="head-btn" type="button" title="把当前播放加入开心音乐台" aria-label="加入开心音乐台">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
     </button>
     <button class="ovl-min" data-min="player-overlay" title="最小化（继续播放）" aria-label="最小化">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v2H5z"/></svg>
@@ -728,6 +1031,69 @@
 
 <!-- 最小化托盘：收起后的预览窗口以小胶囊形式停靠在这里 -->
 <div id="ovl-dock"></div>
+
+<!-- 开心音乐台：音频与视频（只取音轨）都加进同一个播放列表 -->
+<audio id="music-audio" preload="metadata"></audio>
+<div id="music-mini" hidden>
+  <button id="music-mini-toggle" class="music-icon-btn" type="button" title="播放/暂停" aria-label="播放/暂停">
+    <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+    <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.2v13.6L19.2 12z"/></svg>
+  </button>
+  <span id="music-mini-title" class="music-mini-title"></span>
+  <button id="music-mini-open" type="button">展开</button>
+  <button id="music-mini-close" type="button" title="关闭音乐台" aria-label="关闭音乐台">✕</button>
+  <span id="music-mini-bar" aria-hidden="true"></span>
+</div>
+
+<aside id="music-panel" aria-hidden="true" aria-label="开心音乐台">
+  <div id="music-head">
+    <span class="music-title">🎵 开心音乐台</span>
+    <button id="music-mode" type="button" title="切换播放模式：列表循环 / 单曲循环 / 顺序播放">列表循环</button>
+    <button id="music-clear" type="button" title="清空音乐台">清空</button>
+    <button id="music-close" type="button" title="收起" aria-label="收起音乐台">✕</button>
+  </div>
+  <div id="music-now">
+    <div id="music-now-title">还没有选中的曲目</div>
+    <div id="music-controls">
+      <button id="music-timer" class="music-tool" type="button" title="播放定时（点击设置）" aria-label="播放定时：无限制">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg>
+        <span id="music-timer-text" hidden></span>
+      </button>
+      <button id="music-prev" class="music-icon-btn" type="button" title="上一首" aria-label="上一首">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 6h2v12H7zM19 6v12l-9-6z"/></svg>
+      </button>
+      <button id="music-play" class="music-icon-btn" type="button" title="播放/暂停" aria-label="播放/暂停">
+        <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+        <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.2v13.6L19.2 12z"/></svg>
+      </button>
+      <button id="music-next" class="music-icon-btn" type="button" title="下一首" aria-label="下一首">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 6h2v12h-2zM5 6v12l9-6z"/></svg>
+      </button>
+      <button id="music-rate" class="music-tool" type="button" title="播放速度 1.0x（点击选择）" aria-label="播放速度 1.0x">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.2 16.6a8 8 0 1 1 15.6 0"/><path d="M12 13.6l3.9-3.3"/><circle cx="12" cy="16.6" r="1.4" fill="currentColor" stroke="none"/></svg>
+        <span id="music-rate-text" hidden></span>
+      </button>
+    </div>
+    <div id="music-progress">
+      <input id="music-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度">
+      <span id="music-time">0:00 / 0:00</span>
+    </div>
+    <div id="music-hint"></div>
+  </div>
+  <ul id="music-list"></ul>
+</aside>
+
+<!-- 音乐台设置弹窗：倍速 / 定时 -->
+<div id="music-dlg" aria-hidden="true">
+  <div id="music-dlg-box" role="dialog" aria-modal="true" aria-labelledby="music-dlg-title">
+    <div id="music-dlg-title">播放速度</div>
+    <div id="music-dlg-body"></div>
+    <div id="music-dlg-actions">
+      <button id="music-dlg-cancel" type="button">取消</button>
+      <button id="music-dlg-ok" type="button">确定</button>
+    </div>
+  </div>
+</div>
 
 <script>
 // ============================================================
@@ -1116,17 +1482,22 @@ function renderList() {
     li.className = 'item row ' + e.kind + (isVisited(e) ? ' visited' : '');
     li.innerHTML = `
       <span class="icon">${ICONS[e.kind] || '📦'}</span>
+      <span class="pick-box" aria-hidden="true">✓</span>
       <span class="name">${escapeHtml(e.name)}</span>
       <span class="meta">${formatMtime(e.mtime)}</span>
       <span class="meta">${e.isDir ? '' : formatSize(e.size)}</span>
     `;
     li.onclick = () => {
+      if (musicPicking && isMusicMedia(e)) { musicPickToggle(e); return; }
+      if (musicPicking && !e.isDir) return;   // 选择态下别的格式不响应
       handleClick(e);
       // 立即标记（不等刷新）：文件点击后马上变淡紫色
       if (!e.isDir) li.classList.add('visited');
     };
+    musicPickDecorate(li, e);
     fileListEl.appendChild(li);
   });
+  musicPickSync();
 }
 
 function escapeHtml(s) {
@@ -1641,17 +2012,22 @@ function renderSearchResults() {
     const rootPrefix = (searchScopeAll && e.rootName) ? escapeHtml(e.rootName) + ' › ' : '';
     li.innerHTML = `
       <span class="icon">${ICONS[e.kind] || '📦'}</span>
+      <span class="pick-box" aria-hidden="true">✓</span>
       <span class="name">${highlightMatch(e.name)}</span>
       ${e.pathOnly ? '<span class="path-badge" title="关键词命中的是上级文件夹名">路径</span>' : ''}
       <span class="search-result-path" title="${escapeHtml((e.rootName ? e.rootName + ' › ' : '') + e.path)}">${rootPrefix}${escapeHtml(shortenPath(e.path))}</span>
       <span class="meta">${e.isDir ? '' : formatSize(e.size)}</span>
     `;
     li.onclick = () => {
+      if (musicPicking && isMusicMedia(e)) { musicPickToggle(e); return; }
+      if (musicPicking && !e.isDir) return;
       openSearchResult(e);
       li.classList.add('visited');   // 立即标记（不等刷新）
     };
+    musicPickDecorate(li, e);
     fileListEl.appendChild(li);
   });
+  musicPickSync();
 }
 
 // 点击搜索结果：一律在新窗口打开，当前页的搜索结果保持不动
@@ -2113,6 +2489,10 @@ async function openPlayer(e) {
   $('cloud-player').style.display = 'none';
   $('choice-bar').style.display = 'none';
   const url = fileUrl(e);
+  currentPlayerEntry = {
+    name: e.name, path: e.path, kind: e.kind,
+    rootIndex: (e.rootIndex != null ? e.rootIndex : currentRoot),
+  };
   // 切换文件前先停掉上一个转码任务（否则旧任务转完会抢走当前播放器并刷新列表）
   if (transcodeCurrentRel && transcodeCurrentRel !== e.path) abortActiveTranscode();
   $('player-title').textContent = (e.kind === 'video' ? '🎬 ' : '🎵 ') + e.name;
@@ -2830,6 +3210,771 @@ function ovlReset(id) {
 document.querySelectorAll('.ovl-min').forEach((btn) => {
   btn.onclick = () => minimizeOverlay(btn.dataset.min);
 });
+
+// ============================================================
+// 开心音乐台
+//   音频文件和视频文件都能加进来：视频只取音轨，用 <audio> 播。
+//   支持列表循环 / 单曲循环 / 顺序播放；列表存 localStorage，刷新还在。
+// ============================================================
+const MUSIC_KEY = 'lfb-music-station-v1';
+const MUSIC_MODE_LABEL = { loop: '列表循环', one: '单曲循环', order: '顺序播放' };
+const MUSIC_MODE_CYCLE = ['loop', 'one', 'order'];
+const MUSIC_RATE_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+const MUSIC_RATE_LABEL = {
+  '0.5': '0.5x', '0.75': '0.75x', '1': '1.0x', '1.25': '1.25x',
+  '1.5': '1.5x', '2': '2.0x', '2.5': '2.5x', '3': '3.0x',
+};
+const musicAudio = $('music-audio');
+const musicPanel = $('music-panel');
+const musicMini = $('music-mini');
+const musicListEl = $('music-list');
+const musicSeekEl = $('music-seek');
+let musicTracks = [];        // [{ name, path, kind, rootIndex }]
+let musicIndex = -1;         // 当前曲目下标，-1 表示没选
+let musicMode = 'loop';      // loop | one | order
+let musicRate = 1;           // 播放速度倍率
+let musicSeeking = false;    // 拖进度条期间不被 timeupdate 抢回
+let musicTimerEnd = 0;       // 定时结束时刻（ms），0 = 无限制
+let musicTimerId = 0;        // 倒计时 interval
+let musicTimerMin = 30;      // 上次自定义的分钟数（记住，下次弹窗默认填它）
+let musicClosed = false;     // 整体关闭（面板和迷你条都不显示），列表本身还在
+let currentPlayerEntry = null;  // 播放器当前文件（用于「加入音乐台」）
+
+function musicKeyOf(t) {
+  return (t.rootIndex != null ? t.rootIndex : 0) + '|' + t.path;
+}
+
+function musicUrlOf(t) {
+  return fileUrl({ path: t.path, rootIndex: t.rootIndex });
+}
+
+function musicSave() {
+  try {
+    localStorage.setItem(MUSIC_KEY, JSON.stringify({
+      tracks: musicTracks, mode: musicMode, index: musicIndex, rate: musicRate, timerMin: musicTimerMin,
+      closed: musicClosed,   // 关掉过就记住，刷新后不会自己又冒出来
+    }));
+  } catch (err) { /* 隐私模式等场景忽略 */ }
+}
+
+function musicLoad() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MUSIC_KEY) || 'null');
+    if (raw && Array.isArray(raw.tracks)) {
+      musicTracks = raw.tracks
+        .filter((t) => t && t.name && t.path)
+        .slice(0, 500)
+        .map((t) => ({
+          name: String(t.name),
+          path: String(t.path),
+          kind: t.kind === 'video' ? 'video' : 'audio',
+          rootIndex: Number.isInteger(t.rootIndex) ? t.rootIndex : 0,
+          // null = 还没探测；0 = 探测失败（容器不支持），不再重试
+          duration: t.duration === 0 ? 0 : (Number.isFinite(t.duration) && t.duration > 0 ? t.duration : null),
+        }));
+    }
+    if (raw && MUSIC_MODE_CYCLE.indexOf(raw.mode) >= 0) musicMode = raw.mode;
+    if (raw && MUSIC_RATE_STEPS.indexOf(raw.rate) >= 0) musicRate = raw.rate;
+    if (raw && Number.isFinite(raw.timerMin)) musicTimerMin = Math.min(1440, Math.max(1, Math.round(raw.timerMin)));
+    if (raw && Number.isInteger(raw.index) && raw.index >= 0 && raw.index < musicTracks.length) musicIndex = raw.index;
+    // 上次是"关掉"的状态：刷新后保持关闭，别让迷你条自己弹回来
+    musicClosed = !!(raw && raw.closed === true);
+  } catch (err) { /* 忽略损坏数据 */ }
+}
+
+function musicFmtTime(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return m + ':' + (s < 10 ? '0' + s : String(s));
+}
+
+// 列表里的时长：未知/不支持显示 --
+function musicFmtDur(sec) {
+  if (!Number.isFinite(sec) || sec <= 0) return '--:--';
+  const s = Math.round(sec);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+// ---- 时长探测：一次一首、串行、结果缓存进曲目，不下载整个文件 ----
+let musicProbeEl = null;
+let musicProbeBusy = false;
+let musicProbeTimer = 0;
+
+function musicUpdateRowDurations() {
+  musicListEl.querySelectorAll('.music-row').forEach((li) => {
+    const t = musicTracks[Number(li.dataset.i)];
+    const span = li.querySelector('.mrow-dur');
+    if (t && span) span.textContent = musicFmtDur(t.duration);
+  });
+}
+
+// 只读取元数据（preload=metadata + 服务端 Range），拿到 duration 立刻释放
+function musicProbeMissing() {
+  if (musicProbeBusy) return;
+  const track = musicTracks.find((t) => t.duration == null);
+  if (!track) return;
+  musicProbeBusy = true;
+  if (!musicProbeEl) {
+    musicProbeEl = new Audio();
+    musicProbeEl.preload = 'metadata';
+  }
+  const el = musicProbeEl;
+  const finish = (val) => {
+    clearTimeout(musicProbeTimer);
+    el.onloadedmetadata = null;
+    el.onerror = null;
+    // 失败记 0：表示"这个容器拿不到时长"，下次打开面板不再反复试
+    track.duration = (Number.isFinite(val) && val > 0) ? Math.round(val * 10) / 10 : 0;
+    musicProbeBusy = false;
+    musicSave();
+    musicUpdateRowDurations();
+    setTimeout(musicProbeMissing, 80);   // 错开一点，别和播放抢带宽
+  };
+  el.onloadedmetadata = () => finish(el.duration);
+  el.onerror = () => finish(null);
+  musicProbeTimer = setTimeout(() => finish(null), 8000);
+  el.src = musicUrlOf(track);
+  el.load();
+}
+
+function musicLabel(t) {
+  return (t.kind === 'video' ? '🎬 ' : '🎵 ') + t.name;
+}
+
+// 倍速：把倍率写到媒体元素上，并同步按钮文字/高亮
+function musicApplyRate() {
+  musicAudio.playbackRate = musicRate;
+  // 换 src / load() 后浏览器可能回落到默认倍率，这里一并固定住
+  musicAudio.defaultPlaybackRate = musicRate;
+  const btn = $('music-rate');
+  const txt = $('music-rate-text');
+  const label = MUSIC_RATE_LABEL[musicRate] || '1.0x';
+  txt.textContent = label;
+  txt.hidden = musicRate === 1;   // 原速只留图标，不占宽度
+  btn.classList.toggle('is-on', musicRate !== 1);
+  btn.title = '播放速度 ' + label + '（点击选择）';
+  btn.setAttribute('aria-label', '播放速度 ' + label);
+}
+
+// ---- 播放定时：无限制 / 自定义分钟数，到点自动暂停 ----
+function musicTimerRemainMs() {
+  return musicTimerEnd ? Math.max(0, musicTimerEnd - Date.now()) : 0;
+}
+
+function musicTimerSync() {
+  const btn = $('music-timer');
+  const txt = $('music-timer-text');
+  if (!musicTimerEnd) {
+    txt.textContent = '';
+    txt.hidden = true;            // 无限制时只留图标
+    btn.classList.remove('is-on');
+    btn.title = '播放定时：无限制（点击设置）';
+    btn.setAttribute('aria-label', '播放定时：无限制');
+    return;
+  }
+  const sec = Math.ceil(musicTimerRemainMs() / 1000);
+  const text = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  txt.textContent = text;
+  txt.hidden = false;
+  btn.classList.add('is-on');
+  btn.title = '定时还剩 ' + text + '，到点自动暂停（点击修改）';
+  btn.setAttribute('aria-label', '播放定时：还剩 ' + text);
+}
+
+function musicTimerClear() {
+  if (musicTimerId) { clearInterval(musicTimerId); musicTimerId = 0; }
+  musicTimerEnd = 0;
+  musicTimerSync();
+}
+
+function musicTimerStart(minutes) {
+  musicTimerClear();
+  if (!minutes) return;
+  musicTimerEnd = Date.now() + minutes * 60000;
+  musicTimerSync();
+  musicTimerId = setInterval(() => {
+    if (musicTimerRemainMs() <= 0) {
+      musicTimerClear();
+      musicAudio.pause();
+      $('music-hint').textContent = '⏰ 定时到，已自动暂停';
+      return;
+    }
+    musicTimerSync();
+  }, 1000);
+}
+
+// ---- 设置弹窗（倍速 / 定时） ----
+let musicDlgKind = '';        // 'rate' | 'timer'
+let musicDlgRate = 1;
+let musicDlgMode = 'off';     // 'off' | 'custom'
+let musicDlgMin = 30;
+
+function musicDlgClose() {
+  $('music-dlg').classList.remove('show');
+  $('music-dlg').setAttribute('aria-hidden', 'true');
+  musicDlgKind = '';
+}
+
+function musicDlgOpen(kind) {
+  musicDlgKind = kind;
+  const body = $('music-dlg-body');
+  body.replaceChildren();
+
+  if (kind === 'rate') {
+    $('music-dlg-title').textContent = '播放速度';
+    musicDlgRate = musicRate;
+    const grid = document.createElement('div');
+    grid.className = 'mdlg-grid';
+    MUSIC_RATE_STEPS.forEach((r) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mdlg-chip' + (r === musicDlgRate ? ' on' : '');
+      b.textContent = MUSIC_RATE_LABEL[r];
+      b.onclick = () => {
+        musicDlgRate = r;
+        grid.querySelectorAll('.mdlg-chip').forEach((x) => x.classList.remove('on'));
+        b.classList.add('on');
+      };
+      grid.appendChild(b);
+    });
+    body.appendChild(grid);
+    const note = document.createElement('div');
+    note.className = 'mdlg-note';
+    note.textContent = '当前 ' + (MUSIC_RATE_LABEL[musicRate] || '1.0x') + '，只影响音乐台，不影响视频播放器。';
+    body.appendChild(note);
+  } else {
+    $('music-dlg-title').textContent = '播放定时';
+    musicDlgMode = musicTimerEnd ? 'custom' : 'off';
+    musicDlgMin = musicTimerEnd
+      ? Math.max(1, Math.round(musicTimerRemainMs() / 60000))
+      : musicTimerMin;
+
+    const rows = [];
+    const syncRows = () => {
+      rows.forEach((r) => {
+        r.row.classList.toggle('on', musicDlgMode === r.mode);
+        const radio = r.row.querySelector('input[type="radio"]');
+        if (radio) radio.checked = musicDlgMode === r.mode;
+        if (r.input) r.input.disabled = musicDlgMode !== 'custom';
+      });
+    };
+    const mkRow = (mode, label, withInput) => {
+      const row = document.createElement('label');
+      row.className = 'mdlg-row' + (musicDlgMode === mode ? ' on' : '');
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'music-dlg-timer';
+      radio.checked = musicDlgMode === mode;
+      radio.onchange = () => { musicDlgMode = mode; syncRows(); };
+      const text = document.createElement('span');
+      text.textContent = label;
+      row.append(radio, text);
+      let input = null;
+      if (withInput) {
+        input = document.createElement('input');
+        input.id = 'music-dlg-min';
+        input.type = 'number';
+        input.min = '1';
+        input.max = '1440';
+        input.step = '1';
+        input.value = String(musicDlgMin);
+        input.disabled = musicDlgMode !== 'custom';
+        input.oninput = () => { musicDlgMode = 'custom'; syncRows(); };
+        const unit = document.createElement('span');
+        unit.textContent = '分钟';
+        row.append(input, unit);
+      }
+      rows.push({ mode, row, input });
+      return row;
+    };
+
+    body.append(mkRow('off', '无限制', false), mkRow('custom', '自定义', true));
+    const note = document.createElement('div');
+    note.className = 'mdlg-note';
+    note.textContent = '到点会自动暂停音乐台；范围 1–1440 分钟，自定义默认 30 分钟。只在本次有效，刷新页面后倒计时不保留。';
+    body.appendChild(note);
+    syncRows();
+  }
+
+  $('music-dlg').classList.add('show');
+  $('music-dlg').setAttribute('aria-hidden', 'false');
+  const first = body.querySelector('.mdlg-chip, input[type="radio"]');
+  if (first) first.focus();
+}
+
+function musicSyncPlayIcons() {
+  const paused = musicAudio.paused;
+  $('music-play').classList.toggle('is-paused', paused);
+  $('music-mini-toggle').classList.toggle('is-paused', paused);
+  // ✕ 的语义跟着播放状态走，提示文字也一起改
+  const close = $('music-close');
+  close.title = paused ? '关闭音乐台' : '最小化到左下角';
+  close.setAttribute('aria-label', paused ? '关闭音乐台' : '最小化');
+}
+
+function musicSyncMini() {
+  const cur = musicTracks[musicIndex];
+  const show = !!cur && !musicClosed && !musicPanel.classList.contains('open');
+  musicMini.hidden = !show;
+  if (cur) $('music-mini-title').textContent = musicLabel(cur);
+}
+
+function musicUpdateProgress() {
+  const d = musicAudio.duration;
+  const cur = musicAudio.currentTime || 0;
+  $('music-time').textContent = musicFmtTime(cur) + ' / ' + musicFmtTime(d);
+  if (!musicSeeking) {
+    musicSeekEl.value = String(isFinite(d) && d > 0 ? Math.round((cur / d) * 1000) : 0);
+  }
+  const bar = $('music-mini-bar');
+  if (bar) bar.style.width = (isFinite(d) && d > 0 ? Math.min(100, (cur / d) * 100) : 0) + '%';
+}
+
+// 重画列表与各处状态（只在结构/选中变化时调用，别放进 timeupdate）
+function musicRender() {
+  musicListEl.replaceChildren();
+  if (!musicTracks.length) {
+    const li = document.createElement('li');
+    li.className = 'music-empty';
+    li.textContent = '列表还是空的：点开一个音频或视频，在播放器右上角点「♪」把当前播放加进来。';
+    musicListEl.appendChild(li);
+  } else {
+    musicTracks.forEach((t, i) => {
+      const li = document.createElement('li');
+      li.className = 'music-row' + (i === musicIndex ? ' playing' : '');
+      li.dataset.i = String(i);
+
+      const idx = document.createElement('span');
+      idx.className = 'mrow-idx';
+      idx.textContent = String(i + 1);
+
+      const nm = document.createElement('span');
+      nm.className = 'mrow-name';
+      nm.textContent = musicLabel(t);
+      nm.title = t.name;
+
+      const dur = document.createElement('span');
+      dur.className = 'mrow-dur';
+      dur.textContent = musicFmtDur(t.duration);
+      dur.title = '时长';
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'mrow-del';
+      del.title = '从音乐台移除';
+      del.setAttribute('aria-label', '移除 ' + t.name);
+      del.textContent = '✕';
+      del.onclick = (ev) => { ev.stopPropagation(); musicRemoveAt(i); };
+
+      li.onclick = () => musicPlayAt(i);
+      li.append(idx, nm, dur, del);
+      musicListEl.appendChild(li);
+    });
+  }
+
+  const cur = musicTracks[musicIndex];
+  $('music-now-title').textContent = cur ? musicLabel(cur) : '还没有选中的曲目';
+  $('music-mode').textContent = MUSIC_MODE_LABEL[musicMode];
+  $('music-badge').textContent = musicTracks.length ? String(musicTracks.length) : '';
+  $('music-btn').classList.toggle('active', musicTracks.length > 0);
+
+  musicSyncPlayIcons();
+  musicSyncMini();
+  musicUpdateProgress();
+  musicApplyRate();
+}
+
+function musicPlayAt(i, autoplay) {
+  if (i < 0 || i >= musicTracks.length) return;
+  const t = musicTracks[i];
+  const url = musicUrlOf(t);
+  const changed = musicAudio.getAttribute('src') !== url;
+  musicIndex = i;
+  musicClosed = false;   // 有歌要播 → 迷你条该出现就出现
+  if (changed) {
+    musicAudio.src = url;
+    musicAudio.load();
+  }
+  musicSave();
+  musicRender();
+  if (autoplay !== false) {
+    const p = musicAudio.play();
+    if (p && p.catch) {
+      p.catch((err) => {
+        $('music-hint').textContent = '播放失败：' + ((err && err.message) || err) +
+          '。若是 mkv/flv 等容器，请先在播放器里转成 MP4/M4A 再加入。';
+      });
+    }
+  }
+  const row = musicListEl.querySelector('.music-row.playing');
+  if (row) row.scrollIntoView({ block: 'nearest' });
+}
+
+function musicToggle() {
+  if (!musicTracks.length) { musicOpenPanel(true); return; }
+  if (musicIndex < 0) { musicPlayAt(0); return; }
+  if (musicAudio.paused) {
+    if (!musicAudio.getAttribute('src')) musicPlayAt(musicIndex);
+    else musicAudio.play().catch(() => {});
+  } else {
+    musicAudio.pause();
+  }
+}
+
+// 手动上一首/下一首：循环到底，不按模式停
+function musicStep(delta) {
+  const n = musicTracks.length;
+  if (!n) return;
+  const from = musicIndex < 0 ? 0 : musicIndex;
+  musicPlayAt(((from + delta) % n + n) % n);
+}
+
+function musicAdd(e) {
+  if (!e || !e.path || !e.name) return false;
+  const kind = e.kind === 'video' ? 'video' : 'audio';
+  // 播放器已经加载过元数据的话，时长直接白拿，省一次探测请求
+  const playerEl = kind === 'video' ? videoEl : audioEl;
+  const pd = playerEl ? playerEl.duration : NaN;
+  const track = {
+    name: e.name,
+    path: e.path,
+    kind,
+    rootIndex: (e.rootIndex != null ? e.rootIndex : currentRoot),
+    duration: (Number.isFinite(pd) && pd > 0) ? Math.round(pd * 10) / 10 : null,
+  };
+  const key = musicKeyOf(track);
+  const at = musicTracks.findIndex((t) => musicKeyOf(t) === key);
+  if (at >= 0) {
+    $('player-hint').textContent = '♪ 《' + e.name + '》已经在音乐台里了（第 ' + (at + 1) + ' 首）';
+    return false;
+  }
+  musicTracks.push(track);
+  musicSave();
+  musicRender();
+  $('player-hint').textContent = '♪ 已加入开心音乐台，共 ' + musicTracks.length + ' 首';
+  musicProbeMissing();   // 没白拿到时长就异步补一次
+  return true;
+}
+
+function musicRemoveAt(i) {
+  if (i < 0 || i >= musicTracks.length) return;
+  const wasCurrent = i === musicIndex;
+  musicTracks.splice(i, 1);
+  if (wasCurrent) {
+    musicAudio.pause();
+    musicAudio.removeAttribute('src');
+    musicAudio.load();
+    musicIndex = Math.min(i, musicTracks.length - 1);
+    if (musicIndex >= 0) musicPlayAt(musicIndex);
+  } else if (i < musicIndex) {
+    musicIndex--;
+  }
+  musicSave();
+  musicRender();
+}
+
+function musicClear() {
+  musicTracks = [];
+  musicIndex = -1;
+  musicAudio.pause();
+  musicAudio.removeAttribute('src');
+  musicAudio.load();
+  $('music-hint').textContent = '';
+  musicSave();
+  musicRender();
+}
+
+// ============================================================
+// 批量选择 → 一次性加入音乐台
+//   · 列表右上「批量加入音乐台」进入选择态，首列图标变成勾选框
+//   · 只有音视频能勾；文件夹照常点进去继续挑（已选不丢，可跨目录攒）
+//   · 底部条：全选 / 清空 / 加入音乐台（N）/ 退出；Esc 也能退出
+// ============================================================
+let musicPicking = false;
+const musicPicked = new Map();   // key -> { name, path, kind, rootIndex }
+let musicPickView = [];          // 当前视图里的音视频条目（"全选"用）
+
+function isMusicMedia(e) {
+  return !!e && !e.isDir && (e.kind === 'audio' || e.kind === 'video');
+}
+
+function musicPickKey(e) {
+  return (e.rootIndex != null ? e.rootIndex : currentRoot) + '|' + e.path;
+}
+
+// 渲染每行时调用：记住条目，并在选择态下打上勾选/禁用样式
+function musicPickDecorate(li, e) {
+  li.__entry = e;
+  if (!musicPicking) return;
+  const media = isMusicMedia(e);
+  li.classList.toggle('pick-off', !media && !e.isDir);
+  li.classList.toggle('picked', media && musicPicked.has(musicPickKey(e)));
+}
+
+function musicPickSync() {
+  const media = [];
+  fileListEl.querySelectorAll('.item').forEach((li) => {
+    const e = li.__entry;
+    if (!e) return;
+    if (isMusicMedia(e)) {
+      media.push(e);
+      li.classList.toggle('picked', musicPicked.has(musicPickKey(e)));
+    }
+    li.classList.toggle('pick-off', musicPicking && !isMusicMedia(e) && !e.isDir);
+  });
+  musicPickView = media;
+
+  document.body.classList.toggle('picking', musicPicking);
+  $('pick-bar').classList.toggle('show', musicPicking);
+  const btn = $('pick-btn');
+  btn.classList.toggle('is-on', musicPicking);
+  btn.querySelector('span').textContent = musicPicking ? '退出选择' : '批量加入音乐台';
+
+  const n = musicPicked.size;
+  $('pick-count').innerHTML = '已选 <b>' + n + '</b> 首';
+  $('pick-add').disabled = n === 0;
+  $('pick-add').textContent = n ? '加入音乐台（' + n + '）' : '加入音乐台';
+  const allOn = media.length > 0 && media.every((e) => musicPicked.has(musicPickKey(e)));
+  const allBtn = $('pick-all');
+  allBtn.textContent = allOn ? '取消全选' : '全选（' + media.length + '）';
+  allBtn.disabled = media.length === 0;
+}
+
+function musicPickToggle(e) {
+  const k = musicPickKey(e);
+  if (musicPicked.has(k)) {
+    musicPicked.delete(k);
+  } else {
+    musicPicked.set(k, {
+      name: e.name, path: e.path, kind: e.kind,
+      rootIndex: (e.rootIndex != null ? e.rootIndex : currentRoot),
+    });
+  }
+  musicPickSync();
+}
+
+function musicPickStart(on) {
+  musicPicking = on !== false;
+  if (!musicPicking) musicPicked.clear();
+  musicPickSync();
+}
+
+function musicPickAll() {
+  const allOn = musicPickView.length > 0
+    && musicPickView.every((e) => musicPicked.has(musicPickKey(e)));
+  musicPickView.forEach((e) => {
+    const k = musicPickKey(e);
+    if (allOn) musicPicked.delete(k);
+    else if (!musicPicked.has(k)) {
+      musicPicked.set(k, {
+        name: e.name, path: e.path, kind: e.kind,
+        rootIndex: (e.rootIndex != null ? e.rootIndex : currentRoot),
+      });
+    }
+  });
+  musicPickSync();
+}
+
+// 批量入列表：重复的跳过，返回加了几个 / 跳了几个
+function musicAddMany(list) {
+  let added = 0, dup = 0;
+  list.forEach((e) => {
+    const track = {
+      name: e.name, path: e.path,
+      kind: e.kind === 'video' ? 'video' : 'audio',
+      rootIndex: (e.rootIndex != null ? e.rootIndex : currentRoot),
+      duration: null,
+    };
+    if (musicTracks.some((t) => musicKeyOf(t) === musicKeyOf(track))) { dup++; return; }
+    musicTracks.push(track);
+    added++;
+  });
+  if (added) {
+    musicSave();
+    musicRender();
+    musicProbeMissing();   // 时长后台补
+  }
+  return { added, dup };
+}
+
+let toastTimer = 0;
+function showToast(msg) {
+  let el = $('toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+$('pick-btn').onclick = () => musicPickStart(!musicPicking);
+$('pick-all').onclick = musicPickAll;
+$('pick-clear').onclick = () => { musicPicked.clear(); musicPickSync(); };
+$('pick-exit').onclick = () => musicPickStart(false);
+$('pick-add').onclick = () => {
+  if (!musicPicked.size) return;
+  const list = Array.from(musicPicked.values());
+  const res = musicAddMany(list);
+  musicPickStart(false);
+  let msg;
+  if (res.added) msg = '♪ 已加入 ' + res.added + ' 首，音乐台共 ' + musicTracks.length + ' 首';
+  else msg = '♪ 选中的 ' + res.dup + ' 首都已经在音乐台里了';
+  if (res.added && res.dup) msg += '（跳过 ' + res.dup + ' 首重复）';
+  showToast(msg);
+};
+
+
+function musicOpenPanel(open) {
+  if (open && musicClosed) { musicClosed = false; musicSave(); }   // 重新打开 = 取消「整体关闭」
+  musicPanel.classList.toggle('open', open);
+  musicPanel.setAttribute('aria-hidden', open ? 'false' : 'true');
+  $('music-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
+  musicSyncMini();
+  if (open) {
+    const row = musicListEl.querySelector('.music-row.playing');
+    if (row) row.scrollIntoView({ block: 'nearest' });
+    musicProbeMissing();   // 打开面板时才去补时长，平时零请求
+  }
+}
+
+// 整体关闭音乐台（面板 + 迷你条一起收），播放列表保留，顶栏按钮还能叫回来
+function musicCloseAll() {
+  musicClosed = true;
+  musicOpenPanel(false);
+  musicSave();   // 记下来：刷新后不要再冒出来
+}
+
+$('music-btn').onclick = () => musicOpenPanel(!musicPanel.classList.contains('open'));
+// ✕：没在播 → 直接关掉整个音乐台；正在播 → 只最小化成左下角迷你条
+$('music-close').onclick = () => {
+  if (musicAudio.paused) musicCloseAll();
+  else musicOpenPanel(false);
+};
+$('music-mini-open').onclick = () => musicOpenPanel(true);
+// 迷你条上的 ✕：停掉播放并收起整个音乐台（列表和进度都留着，顶栏按钮能再打开）
+$('music-mini-close').onclick = () => {
+  const wasPlaying = !musicAudio.paused;
+  musicAudio.pause();
+  musicCloseAll();
+  showToast(wasPlaying ? '已停止播放并关闭音乐台' : '已关闭音乐台');
+};
+$('music-play').onclick = musicToggle;
+$('music-mini-toggle').onclick = musicToggle;
+$('music-prev').onclick = () => musicStep(-1);
+$('music-next').onclick = () => musicStep(1);
+$('music-rate').onclick = () => musicDlgOpen('rate');
+$('music-timer').onclick = () => musicDlgOpen('timer');
+$('music-dlg-cancel').onclick = musicDlgClose;
+$('music-dlg').addEventListener('click', (ev) => {
+  if (ev.target === $('music-dlg')) musicDlgClose();   // 点遮罩关闭
+});
+$('music-dlg-ok').onclick = () => {
+  if (musicDlgKind === 'rate') {
+    musicRate = musicDlgRate;
+    musicApplyRate();
+    musicSave();
+    $('music-hint').textContent = '播放速度：' + (MUSIC_RATE_LABEL[musicRate] || '1.0x');
+  } else if (musicDlgKind === 'timer') {
+    if (musicDlgMode === 'off') {
+      musicTimerClear();
+      $('music-hint').textContent = '定时已关闭（无限制）';
+    } else {
+      const input = $('music-dlg-min');
+      let v = input ? parseInt(input.value, 10) : musicDlgMin;
+      if (!Number.isFinite(v) || v <= 0) v = musicTimerMin || 30;
+      v = Math.min(1440, Math.max(1, v));
+      musicTimerMin = v;
+      musicSave();
+      musicTimerStart(v);
+      $('music-hint').textContent = '⏰ ' + v + ' 分钟后自动暂停';
+    }
+  }
+  musicDlgClose();
+};
+$('music-clear').onclick = musicClear;
+$('music-mode').onclick = () => {
+  const i = MUSIC_MODE_CYCLE.indexOf(musicMode);
+  musicMode = MUSIC_MODE_CYCLE[(i + 1) % MUSIC_MODE_CYCLE.length];
+  musicSave();
+  musicRender();
+  $('music-hint').textContent = '播放模式：' + MUSIC_MODE_LABEL[musicMode];
+};
+$('player-add-music').onclick = () => {
+  if (currentPlayerEntry) musicAdd(currentPlayerEntry);
+};
+
+// 播完 → 按模式决定下一首
+musicAudio.addEventListener('ended', () => {
+  if (!musicTracks.length) return;
+  if (musicMode === 'one') {
+    try { musicAudio.currentTime = 0; } catch (err) { /* 元数据未就绪时忽略 */ }
+    const p = musicAudio.play();
+    if (p && p.catch) p.catch(() => {});
+    return;
+  }
+  const last = musicTracks.length - 1;
+  if (musicIndex < last) {
+    musicPlayAt(musicIndex + 1, true);
+  } else if (musicMode === 'loop') {
+    musicPlayAt(0, true);
+  } else {
+    musicSyncPlayIcons();   // 顺序播放：停在最后一首
+  }
+});
+
+musicAudio.addEventListener('play', () => {
+  // 音乐台开始播 → 让播放器静音，避免两路声音打架
+  if (!videoEl.paused) videoEl.pause();
+  if (!audioEl.paused) audioEl.pause();
+  musicAudio.playbackRate = musicRate;   // 有些浏览器换源后会回落，播放时再钉一次
+  musicSyncPlayIcons();
+});
+musicAudio.addEventListener('pause', musicSyncPlayIcons);
+musicAudio.addEventListener('loadedmetadata', () => {
+  musicUpdateProgress();
+  // 播放本身也会带来时长，顺手缓存
+  const t = musicTracks[musicIndex];
+  if (t && t.duration == null && Number.isFinite(musicAudio.duration) && musicAudio.duration > 0) {
+    t.duration = Math.round(musicAudio.duration * 10) / 10;
+    musicSave();
+    musicUpdateRowDurations();
+  }
+});
+musicAudio.addEventListener('durationchange', musicUpdateProgress);
+musicAudio.addEventListener('timeupdate', musicUpdateProgress);
+musicAudio.addEventListener('error', () => {
+  if (!musicAudio.getAttribute('src')) return;
+  const t = musicTracks[musicIndex];
+  $('music-hint').textContent = '这首歌播不了' + (t ? '（' + t.name + '）' : '') +
+    '：多半是 mkv/flv 之类 <audio> 解不了的容器，先在播放器里转成 MP4/M4A 再加入。';
+});
+
+videoEl.addEventListener('play', () => { if (!musicAudio.paused) musicAudio.pause(); });
+audioEl.addEventListener('play', () => { if (!musicAudio.paused) musicAudio.pause(); });
+
+musicSeekEl.addEventListener('pointerdown', () => { musicSeeking = true; });
+window.addEventListener('pointerup', () => { musicSeeking = false; });
+musicSeekEl.addEventListener('input', () => {
+  const d = musicAudio.duration;
+  if (isFinite(d) && d > 0) musicAudio.currentTime = (Number(musicSeekEl.value) / 1000) * d;
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape') return;
+  if ($('music-dlg').classList.contains('show')) { musicDlgClose(); return; }
+  if (musicPicking) { musicPickStart(false); return; }   // 先退出批量选择
+  if (musicPanel.classList.contains('open')) musicOpenPanel(false);
+});
+
+musicLoad();
+musicRender();
+musicTimerSync();
+// 恢复上次选中的曲目地址，但等用户点播放（浏览器会拦自动播放）
+if (musicTracks[musicIndex]) musicAudio.src = musicUrlOf(musicTracks[musicIndex]);
 
 // ============================================================
 // 启动

@@ -1591,6 +1591,25 @@ const STATIC_MIME = {
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
+// 站点图标：浏览器会主动请求根路径 /favicon.ico（页面里的 <link> 指向 /local/static/，
+// 两条路都通；根路径这条是为了书签、直接开 /favicon.ico 等场景）
+function serveFavicon(req, res, name) {
+  let buf;
+  try { buf = fs.readFileSync(path.join(PUBLIC_DIR, name)); }
+  catch (e) {
+    res.statusCode = 404;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.end('Not Found');
+    return;
+  }
+  res.statusCode = 200;
+  res.setHeader('Content-Type', name.endsWith('.svg') ? 'image/svg+xml' : 'image/x-icon');
+  // 本地工具：不长期缓存，换图标刷新就能看到
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Content-Length', buf.length);
+  res.end(req.method === 'HEAD' ? undefined : buf);
+}
+
 function serveStatic(req, res, p) {
   let rel;
   try { rel = decodeURIComponent(p.slice('/static/'.length)); }
@@ -1724,6 +1743,8 @@ const server = http.createServer((req, res) => {
       apiTranscodeStatus(req, res, url);
     } else if (p === '/api/probe') {
       apiProbe(req, res, url);
+    } else if (p === '/favicon.ico' || p === '/favicon.svg') {
+      serveFavicon(req, res, p === '/favicon.ico' ? 'favicon.ico' : 'favicon.svg');
     } else if (p.startsWith('/static/')) {
       // public/ 下的通用静态资源（如 /static/maths/index.html）
       serveStatic(req, res, p);
