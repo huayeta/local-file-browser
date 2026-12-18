@@ -228,6 +228,7 @@
 | 图片 | `inline`（浏览器直接查看） |
 | 文本 | `inline`（前端浮层预览，自动做 UTF-8/GBK 编码探测） |
 | 其他 | `attachment`（强制下载） |
+| 任意类型（带 `download=1`） | `attachment`，`200` 全量下载（忽略上表的 inline / Range 分片规则） |
 
 **参数**：
 
@@ -235,6 +236,7 @@
 |---|---|---|
 | `root` | 否 | 根目录索引，默认 `0` |
 | `path` | 是 | 文件相对路径（如 `/视频.mp4`） |
+| `download` | 否 | 传 `1` 时强制按附件下载：始终 `200 OK` 全量返回，`Content-Disposition: attachment`（含 `filename*`，中文文件名不乱码），不走 `206` 分片、不受 `inline` 类型影响 |
 
 **响应（支持 Range 的文件，带 `Range: bytes=start-end` 请求头）**：
 
@@ -249,6 +251,8 @@ Content-Disposition: inline; filename="视频.mp4"
 ```
 
 **响应（无 Range 请求 / 非 Range 文件）**：`200 OK` + `Content-Type` + `Content-Length` + `Content-Disposition`
+
+**响应（`download=1`）**：`200 OK`，`Content-Type: application/octet-stream`，`Content-Length: <完整大小>`，`Content-Disposition: attachment; filename="..."; filename*=UTF-8''...`，响应体为完整文件流（不返回 `206`，可用 `HEAD` 只取响应头）
 
 **错误**：`400`（无效 root/是文件夹）、`403`（路径越界）、`404`（文件不存在）、`416`（Range 越界，返回 `Content-Range: bytes */<size>`）、`500`（读取失败）
 

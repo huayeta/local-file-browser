@@ -491,6 +491,16 @@
     display: inline-block; white-space: nowrap;
   }
   #docx-close:hover, #docx-download:hover { color: #fff; border-color: var(--accent); }
+  /* 预览浮层通用「下载」按钮（播放器 / PDF / 文本 / DOCX 共用一套样式） */
+  .ovl-dl {
+    background: var(--panel2); border: 1px solid var(--border);
+    color: var(--muted); border-radius: 6px; padding: 3px 10px;
+    cursor: pointer; font-size: 12px; text-decoration: none;
+    display: inline-block; white-space: nowrap; line-height: normal;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .ovl-dl:hover, .ovl-dl:focus-visible { color: #fff; border-color: var(--accent); }
   #docx-body {
     flex: 1; overflow: auto; background: #f0f2f5; border: 1px solid var(--border);
     border-radius: 8px; padding: 16px; position: relative;
@@ -979,7 +989,7 @@
 <div id="docx-overlay">
   <div id="docx-head">
     <span id="docx-title"></span>
-    <a id="docx-download" href="#" target="_blank" rel="noopener noreferrer">⬇ 下载</a>
+    <a id="docx-download" class="ovl-dl" href="#" target="_blank" rel="noopener noreferrer">⬇ 下载</a>
     <button class="ovl-min" data-min="docx-overlay" title="最小化" aria-label="最小化">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v2H5z"/></svg>
       <span>最小化</span>
@@ -996,6 +1006,7 @@
 <div id="player-overlay">
   <div id="player-head">
     <span id="player-title"></span>
+    <button id="player-download" class="ovl-dl" type="button" title="下载当前文件到本机">⬇ 下载</button>
     <button id="player-fullscreen" title="全屏播放">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
       <span id="fs-btn-label"></span>
@@ -1054,6 +1065,7 @@
 <div id="text-overlay">
   <div id="text-head">
     <span id="text-title"></span>
+    <button id="text-download" class="ovl-dl" type="button" title="下载当前文件到本机">⬇ 下载</button>
     <button class="ovl-min" data-min="text-overlay" title="最小化" aria-label="最小化">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v2H5z"/></svg>
       <span>最小化</span>
@@ -1068,6 +1080,7 @@
 <div id="pdf-overlay">
   <div id="pdf-head">
     <span id="pdf-title"></span>
+    <button id="pdf-download" class="ovl-dl" type="button" title="下载该 PDF 到本机">⬇ 下载</button>
     <a id="pdf-open-new" href="#" target="_blank" rel="noopener noreferrer">↗ 新窗口打开</a>
     <button class="ovl-min" data-min="pdf-overlay" title="最小化" aria-label="最小化">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v2H5z"/></svg>
@@ -1666,6 +1679,12 @@ function fileUrl(e) {
   return '/local/file?' + qs.toString();
 }
 
+// 附件下载地址：download=1 让服务端返回 200 全量 + Content-Disposition: attachment
+// （不能直接用预览地址：PDF/音视频无 Range 时是 206 分片，浏览器下载会失败）
+function fileDownloadUrl(e) {
+  return fileUrl(e) + '&download=1';
+}
+
 // 文件夹的「新窗口」地址：hash 路由 #/<rootIndex>/<相对路径>（每段单独编码）
 function folderUrl(e) {
   const rid = (e && e.rootIndex != null) ? e.rootIndex : currentRoot;
@@ -1721,8 +1740,9 @@ let dlgTarget = null;
 function downloadFile(e) {
   if (!e) return;
   const a = document.createElement('a');
-  a.href = fileUrl(e);
+  a.href = fileDownloadUrl(e);
   a.download = e.name;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -2689,6 +2709,10 @@ function closePlayer() {
 }
 
 $('player-close').onclick = closePlayer;
+// 下载当前播放的音视频原文件（服务端以 inline 返回，靠 a[download] 触发下载）
+$('player-download').onclick = () => {
+  if (currentPlayerEntry) downloadFile(currentPlayerEntry);
+};
 
 // ============================================================
 // 全屏播放：浮窗全屏按钮 + 全屏状态监听（含 Safari 前缀兼容）
@@ -2906,6 +2930,7 @@ audioEl.addEventListener('error', () => {
 const textOverlay = $('text-overlay');
 const textContentEl = $('text-content');
 const TEXT_PREVIEW_MAX = 2 * 1024 * 1024; // 超过 2MB 不预览，提示下载
+let textCurrentEntry = null;              // 当前预览的文本文件（下载用）
 
 // 编码探测：优先按 UTF-8 严格解码；失败（含非法字节序列）则回退 GBK/GB18030
 // （Windows 上常见的 GBK 编码 txt 文件，按 UTF-8 解码会乱码）
@@ -2923,6 +2948,7 @@ async function openTextPreview(e) {
     promptDownload(e, '文件较大（' + formatSize(e.size) + '），为避免卡顿不在此处在线预览。');
     return;
   }
+  textCurrentEntry = e;
   $('text-title').textContent = '📝 ' + e.name;
   $('text-hint').textContent = '';
   textContentEl.textContent = '加载中...';
@@ -2942,10 +2968,12 @@ async function openTextPreview(e) {
 function closeTextPreview() {
   textOverlay.classList.remove('show');
   textContentEl.textContent = '';
+  textCurrentEntry = null;
   ovlReset('text-overlay');
 }
 
 $('text-close').onclick = closeTextPreview;
+$('text-download').onclick = () => { if (textCurrentEntry) downloadFile(textCurrentEntry); };
 
 // ============================================================
 // PDF 查看（PDF.js 按需加载：打开即显示第一页，翻页才拉取数据）
@@ -2962,8 +2990,10 @@ let pdfRendering = false;   // 是否正在渲染（防连点）
 let pdfZoom = 0;            // 手动缩放值（0 = 适应宽度）
 let pdfPreloadPages = 3;    // PDF 预加载页数（滑动窗口，从 /api/roots 读取）
 const pdfPreloaded = new Set();  // 已预热页集合，避免重复请求
+let pdfCurrentEntry = null;      // 当前预览的 PDF 文件（下载用）
 
 async function openPdfPreview(e) {
+  pdfCurrentEntry = e;
   $('pdf-title').textContent = '📄 ' + e.name;
   // 新窗口打开的是同一个 /file 原始地址（浏览器内置 PDF 阅读器，支持下载/打印）
   pdfOpenNew.href = fileUrl(e);
@@ -3076,9 +3106,11 @@ function closePdfPreview() {
   if (pdfLoadTask) { try { pdfLoadTask.destroy(); } catch (err) {} }
   pdfDoc = null;
   pdfLoadTask = null;
+  pdfCurrentEntry = null;
 }
 
 $('pdf-close').onclick = closePdfPreview;
+$('pdf-download').onclick = () => { if (pdfCurrentEntry) downloadFile(pdfCurrentEntry); };
 $('pdf-prev').onclick = () => { if (pdfPageNum > 1) { pdfPageNum--; renderPdfPage(); } };
 $('pdf-next').onclick = () => { if (pdfDoc && pdfPageNum < pdfDoc.numPages) { pdfPageNum++; renderPdfPage(); } };
 
@@ -3208,11 +3240,14 @@ const docxOverlay = $('docx-overlay');
 const docxContent = $('docx-content');
 const docxStyle = $('docx-style');
 let docxLoadSeq = 0;
+let docxCurrentEntry = null;
 
 async function openDocxPreview(e) {
   const seq = ++docxLoadSeq;
+  docxCurrentEntry = e;
   $('docx-title').textContent = '📄 ' + e.name;
-  $('docx-download').href = fileUrl(e);
+  $('docx-download').href = fileDownloadUrl(e);
+  $('docx-download').setAttribute('download', e.name);
   docxStyle.textContent = '';
   docxContent.replaceChildren();
   const loading = document.createElement('div');
@@ -3250,8 +3285,15 @@ function closeDocxPreview() {
   ovlReset('docx-overlay');
   docxContent.replaceChildren();
   docxStyle.textContent = '';
+  docxCurrentEntry = null;
 }
 $('docx-close').onclick = closeDocxPreview;
+$('docx-download').onclick = (ev) => {
+  // 普通左键点击走统一下载函数；Ctrl/中键等仍按链接原生行为处理
+  if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+  ev.preventDefault();
+  if (docxCurrentEntry) downloadFile(docxCurrentEntry);
+};
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && docxOverlay.classList.contains('show')) closeDocxPreview();
 });
@@ -4177,4 +4219,3 @@ loadRoots();
 </script>
 </body>
 </html>
-

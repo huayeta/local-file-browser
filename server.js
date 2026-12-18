@@ -746,7 +746,16 @@ function apiSearchStream(req, res, url) {
 //   视频/音频 → 支持 Range 206 分片（可拖动进度条）
 //   PDF/图片  → inline 在线查看
 //   其他      → attachment 下载
+//   带 download=1 → 无视类型，一律 200 全量 + attachment 强制下载
 // ============================================================
+// 附件下载头：ASCII 回退 + RFC 5987 filename*（中文/特殊字符文件名不乱码）
+function attachmentDisposition(name) {
+  const fallback = String(name).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'download';
+  const encoded = encodeURIComponent(name).replace(/['()*]/g,
+    (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
 function serveFile(req, res, url) {
   const rootIndex = parseInt(url.searchParams.get('root') || '0', 10);
   const root = CONFIG.roots[rootIndex];
@@ -764,24 +773,42 @@ function serveFile(req, res, url) {
 
   const name = path.basename(full);
   const kind = classify(name);
+  const forceDownload = url.searchParams.get('download') === '1';
   // 视频/音频/PDF 均支持 Range 分片：
   //   · 视频/音频 → 拖动进度条
   //   · PDF → 浏览器查看器按需拉取页面，大文件秒开
-  const supportsRange = kind === 'video' || kind === 'audio' || kind === 'pdf';
-  const isInline = kind === 'pdf' || kind === 'image' || kind === 'text';
+  // download=1 时关闭 Range/inline 分支，统一走全量附件下载
+  const supportsRange = !forceDownload && (kind === 'video' || kind === 'audio' || kind === 'pdf');
+  const isInline = !forceDownload && (kind === 'pdf' || kind === 'image' || kind === 'text');
   const fileSize = stat.size;
+  const attachment = attachmentDisposition(name);
 
   // HEAD 请求：只返回响应头，不传输文件内容
   if (req.method === 'HEAD') {
-    const disposition = (supportsRange || isInline)
-      ? `inline; filename="${encodeURIComponent(name)}"`
-      : `attachment; filename="${encodeURIComponent(name)}"`;
+    const disposition = forceDownload
+      ? attachment
+      : (supportsRange || isInline)
+        ? `inline; filename="${encodeURIComponent(name)}"`
+        : attachment;
     res.statusCode = 200;
-    res.setHeader('Content-Type', mimeOf(name));
+    res.setHeader('Content-Type', forceDownload ? 'application/octet-stream' : mimeOf(name));
     res.setHeader('Content-Length', fileSize);
     res.setHeader('Content-Disposition', disposition);
     if (supportsRange) res.setHeader('Accept-Ranges', 'bytes');
     res.end();
+    return;
+  }
+
+  // 强制下载：始终 200 全量 + attachment（不能走下面的 206 分片分支：
+  // 浏览器下载管理器收到无 Range 的 206 会判定失败，如「无法从网站中提取内容」）
+  if (forceDownload) {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Length', fileSize);
+    res.setHeader('Content-Disposition', attachment);
+    res.setHeader('Cache-Control', 'no-transform');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    pipeFile(res, full);
     return;
   }
 
@@ -835,7 +862,7 @@ function serveFile(req, res, url) {
   // 非媒体文件：inline（PDF/图片）或 attachment（其他）
   const disposition = isInline
     ? `inline; filename="${encodeURIComponent(name)}"`
-    : `attachment; filename="${encodeURIComponent(name)}"`;
+    : attachment;
   res.statusCode = 200;
   res.setHeader('Content-Type', mimeOf(name));
   res.setHeader('Content-Length', fileSize);
