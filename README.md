@@ -40,7 +40,8 @@
 - **批量加入**：文件列表右上「批量加入音乐台」进入选择态，首列图标变成勾选框。只有音视频可勾，文件夹照常点进去继续挑（跨目录不丢已选）；底部条提供 全选（N）/ 清空 / 加入音乐台（N）/ 退出，`Esc` 也能退出；已在列表里的条目自动跳过
 - **列表内筛选**：批量加入左边的放大镜展开输入框，纯前端即时过滤当前列表（目录或搜索结果），命中词高亮并显示「命中/总数」；✕、`Esc`、或再点一次放大镜都能一键清空，不发任何请求
 - **关闭语义**：面板 ✕ 在**播放中**只最小化到迷你条，**已暂停**则整个关闭；迷你条自带 ✕，点了停止播放并收起。关闭状态会记住，刷新后不会自己弹回来（列表、当前曲目、进度都还在，点顶栏按钮随时叫回）
-- **时长列**：只在打开面板时做一次元数据探测（每首 1 个 Range 请求，结果缓存），平时零请求；容器不支持（mkv/flv 等）显示 `--:--`
+- **只取音轨（省流量）**：视频加入音乐台后，服务端会用 ffmpeg 把音轨抽成独立的 m4a/mp3 缓存（能 `-c:a copy` 就只换容器，秒级、无损），播放时只拉这份几 MB 的音轨，**不会把整个视频读下来**；列表里会打「仅音轨」标记。抽取失败/原片太小/省不了多少时自动回退原文件，功能不退化，缓存超限按最久未使用自动清理（见 `audioCache` 配置）
+- **时长列**：只在打开面板时做一次探测（服务端 ffprobe 一次请求拿到时长，结果缓存），平时零请求；连 mkv/flv 也能显示真实时长，读不出才显示 `--:--`
 - 播放列表、当前曲目、倍速、定时分钟数保存在 localStorage
 
 ### 便捷体验
@@ -83,6 +84,12 @@ node server.js
   "ffprobePath": "ffprobe",
   "deleteSourceAfterTranscode": true,
   "cloudVodServer": "",
+  "audioCache": {
+    "enabled": true,
+    "maxMB": 2048,
+    "minSrcMB": 8,
+    "maxAudioRatio": 0.7
+  },
   "roots": [
     { "name": "视频库", "path": "/Users/zhuhui/Movies" },
     { "name": "音乐库", "path": "/Users/zhuhui/Music" },
@@ -108,6 +115,11 @@ node server.js
 | `ffprobePath` | ffprobe 可执行文件路径（视频编码检测用） | ffprobe |
 | `deleteSourceAfterTranscode` | 转码成功且产物校验通过后是否删除源文件（省空间）；设为 `false` 则保留源文件 | true |
 | `cloudVodServer` | 云点播服务地址：完整 URL（如 `http://localhost:8787`）用指定地址；`"current"` 或 `"self"` 用当前页面 origin（需反向代理 `/vod/` 到云点播服务）；留空不启用云点播按钮 | 空（不启用） |
+| `audioCache.enabled` | 音乐台「只取音轨」总开关：把视频里的音轨抽成 m4a/mp3 缓存后播放，避免听歌时把整个视频读下来 | true |
+| `audioCache.maxMB` | 音轨缓存目录（`data/audio-cache/`）容量上限，超出后按最久未使用清理 | 2048 |
+| `audioCache.minSrcMB` | 原文件小于该体积则不抽（省不了多少流量，还多一次转封装） | 8 |
+| `audioCache.maxAudioRatio` | 预估音轨体积占原片比例超过该值时也不抽（如纯音频容器改名的假视频） | 0.7 |
+| `audioCache.dir` | 音轨缓存目录（默认项目内 `data/audio-cache/`，可指向其它盘） | `data/audio-cache` |
 | `roots` | 根目录数组：`name` 显示名、`path` 本地绝对路径 | 必填 |
 | `shortcuts` | 快捷访问：`root` 根目录索引（对应 roots 顺序）、`path` 该根目录内的相对路径 | 可选 |
 

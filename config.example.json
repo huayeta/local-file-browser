@@ -10,6 +10,12 @@
   "ffprobePath": "ffprobe",
   "deleteSourceAfterTranscode": true,
   "cloudVodServer": "",
+  "audioCache": {
+    "enabled": true,
+    "maxMB": 2048,
+    "minSrcMB": 8,
+    "maxAudioRatio": 0.7
+  },
   "roots": [
     {
       "name": "视频库",

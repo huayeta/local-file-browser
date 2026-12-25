@@ -25,6 +25,8 @@
 | `GET /api/search` | 递归搜索（可单根 / 全部根） |
 | `GET /api/search-stream` | 流式递归搜索（NDJSON，边搜边出） |
 | `GET /file` | 文件服务（播放/查看/下载） |
+| `GET /api/music/audio` | 音乐台播放地址：优先返回「只含音轨」的缓存产物（Range 分片） |
+| `GET /api/music/probe` | 音乐台探测：时长 / 音频编码 / 是否值得抽音轨 |
 | `GET /api/transcode` | 启动视频转码（ffmpeg，不支持编码转 MP4） |
 | `GET /api/transcode-cancel` | 取消转码（kill ffmpeg 进程 + 清理 .part） |
 | `GET /api/transcode-status` | 查询转码状态（none/transcoding/done） |
@@ -255,6 +257,79 @@ Content-Disposition: inline; filename="视频.mp4"
 **响应（`download=1`）**：`200 OK`，`Content-Type: application/octet-stream`，`Content-Length: <完整大小>`，`Content-Disposition: attachment; filename="..."; filename*=UTF-8''...`，响应体为完整文件流（不返回 `206`，可用 `HEAD` 只取响应头）
 
 **错误**：`400`（无效 root/是文件夹）、`403`（路径越界）、`404`（文件不存在）、`416`（Range 越界，返回 `Content-Range: bytes */<size>`）、`500`（读取失败）
+
+---
+
+## 6.1 `GET /api/music/audio?root=<i>&path=<rel>`
+
+音乐台专用播放地址（`/file` 的「只取音轨」版）。mp4 等视频容器的音频/视频样本在 `mdat` 里交错存放，`<audio>` 即使只解音轨也要顺着字节流读到最后一个音频样本（夹在中间的视频数据一并读下来），**流量≈整个文件**。本接口用 ffmpeg 把音轨抽成独立的 m4a/mp3 落缓存，再按 Range 分片返回，播放流量降到音轨大小（100MB 视频常见 5~10MB）。
+
+**参数**：`root`（根目录索引，默认 0）、`path`（文件相对路径，必填）
+
+**抽取规则**：
+
+| 情况 | 行为 |
+|---|---|
+| 音频编码为 `aac` / `mp3` | `-c:a copy` 只换容器（无损、秒级），产物 `.m4a` / `.mp3` |
+| 其它编码（ac3/opus/dts/pcm…） | 转 AAC 128k 的 `.m4a` |
+| 源文件小于 `audioCache.minSrcMB`、预估音轨占比 > `audioCache.maxAudioRatio`、`enabled=false` | 不抽，直接回退原文件 |
+| 无音轨、ffprobe 探测失败、ffmpeg 抽取失败 | 不抽，直接回退原文件（等同 `/file` 的 Range 行为） |
+
+产物统一加 `-movflags +faststart`（moov 前置，`<audio>` 一次 Range 就能拿到时长），先写 `.part` 再 `rename` 原子落盘；缓存文件名为 `sha1(路径+大小+mtime+参数).m4a|.mp3`，存放在 `data/audio-cache/`（可用 `audioCache.dir` 改），超出 `audioCache.maxMB` 按最久未使用清理。
+
+**响应**：与 `/file` 的 Range 行为一致。
+
+```
+HTTP/1.1 206 Partial Content
+Accept-Ranges: bytes
+Content-Range: bytes 0-99/486119
+Content-Length: 100
+Content-Type: audio/mp4
+Cache-Control: no-cache, no-transform
+Content-Disposition: inline; filename="music.m4a"
+```
+
+- 回退原文件时 `Content-Type` 为原文件的 MIME（如 `video/mp4`）
+- `HEAD` 只返回响应头（含产物大小）
+
+**错误**：`400`（无效 root / 是文件夹）、`403`（路径越界）、`404`（文件不存在）
+
+---
+
+## 6.2 `GET /api/music/probe?root=<i>&path=<rel>`
+
+音乐台时长/音轨探测（ffprobe 一次请求，替代前端为每首歌拉一次元数据 Range）。结果按「路径 + 大小 + mtime」在内存里缓存（上限 2000 条）。
+
+**响应**：`200 OK`
+
+```json
+{
+  "ok": true,
+  "duration": 30,
+  "audioCodec": "aac",
+  "format": "mov",
+  "srcBytes": 7036815,
+  "estBytes": 479749,
+  "use": true,
+  "reason": "ok",
+  "ext": ".m4a",
+  "cached": false
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `duration` | 时长（秒），探测失败为 `0` |
+| `audioCodec` | 首条音频流编码，无音轨为 `null` |
+| `format` | 容器格式（ffprobe `format_name` 首项） |
+| `srcBytes` | 原文件大小（字节） |
+| `estBytes` | 预计音轨产物体积（字节，按音频码率×时长估算） |
+| `use` | 播放时是否走「只取音轨」 |
+| `reason` | `ok` / `src-too-small`（原片太小）/ `no-gain`（省不了多少）/ `no-audio`（无音轨）/ `probe-failed`（ffprobe 不可用）/ `disabled`（配置关闭） |
+| `ext` | 预计产物扩展名（`.m4a` / `.mp3`），不抽时为 `null` |
+| `cached` | 该文件的音轨产物是否已缓存好 |
+
+**错误**：`400`（无效 root / 是文件夹）、`403`（路径越界）、`404`（文件不存在）
 
 ---
 

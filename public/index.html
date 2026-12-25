@@ -754,6 +754,10 @@
     flex: none; width: 44px; text-align: right;
     font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
   }
+  .mrow-tag {
+    flex: none; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px;
+    font-size: 10px; line-height: 15px; color: var(--muted);
+  }
   .mrow-del {
     flex: none; width: 24px; height: 24px; border-radius: 50%;
     border: 1px solid var(--border); background: transparent;
@@ -3439,8 +3443,18 @@ function musicKeyOf(t) {
 }
 
 function musicUrlOf(t) {
-  return fileUrl({ path: t.path, rootIndex: t.rootIndex });
+  const rid = (t.rootIndex != null ? t.rootIndex : 0);
+  // 视频（含 mp4）走「只取音轨」接口：服务端用 ffmpeg 抽出 m4a/mp3 再按 Range 返回，
+  // 避免 <audio> 顺着 mp4 交错的字节流把整个视频读下来（流量≈原片大小）
+  // audioOnly === false 表示这首已经试过、抽不出来（已回退原文件），别再试
+  if (t.kind === 'video' && t.audioOnly !== false) {
+    return MUSIC_AUDIO_API + new URLSearchParams({ root: rid, path: t.path }).toString();
+  }
+  return fileUrl({ path: t.path, rootIndex: rid });
 }
+
+const MUSIC_AUDIO_API = '/local/api/music/audio?';
+let musicPreparing = false;   // 正在等服务端抽音轨（提示文案用）
 
 function musicSave() {
   try {
@@ -3465,6 +3479,10 @@ function musicLoad() {
           rootIndex: Number.isInteger(t.rootIndex) ? t.rootIndex : 0,
           // null = 还没探测；0 = 探测失败（容器不支持），不再重试
           duration: t.duration === 0 ? 0 : (Number.isFinite(t.duration) && t.duration > 0 ? t.duration : null),
+          // audioOnly: 服务端会把音轨单独抽出来播（省流量）；null = 还没探测
+          audioOnly: typeof t.audioOnly === 'boolean' ? t.audioOnly : null,
+          // cacheReady: 音轨产物是否已在服务端缓存好；null = 未知
+          cacheReady: typeof t.cacheReady === 'boolean' ? t.cacheReady : null,
         }));
     }
     if (raw && MUSIC_MODE_CYCLE.indexOf(raw.mode) >= 0) musicMode = raw.mode;
@@ -3490,7 +3508,9 @@ function musicFmtDur(sec) {
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 
-// ---- 时长探测：一次一首、串行、结果缓存进曲目，不下载整个文件 ----
+// ---- 时长/音轨探测：一次一首、串行、结果缓存进曲目，不下载整个文件 ----
+//   优先走 /api/music/probe（服务端 ffprobe 一次搞定：时长 + 音频编码 + 是否只抽音轨）；
+//   服务端探测不可用（没装 ffprobe 等）时退回浏览器 <audio> 元数据探测
 let musicProbeEl = null;
 let musicProbeBusy = false;
 let musicProbeTimer = 0;
@@ -3503,12 +3523,9 @@ function musicUpdateRowDurations() {
   });
 }
 
-// 只读取元数据（preload=metadata + 服务端 Range），拿到 duration 立刻释放
-function musicProbeMissing() {
-  if (musicProbeBusy) return;
-  const track = musicTracks.find((t) => t.duration == null);
-  if (!track) return;
-  musicProbeBusy = true;
+// 兜底探测：只读取元数据（preload=metadata + 服务端 Range），拿到 duration 立刻释放
+// 注意这里用原文件地址：只为了拿时长，不能触发服务端抽音轨
+function musicProbeViaElement(track, done) {
   if (!musicProbeEl) {
     musicProbeEl = new Audio();
     musicProbeEl.preload = 'metadata';
@@ -3518,18 +3535,61 @@ function musicProbeMissing() {
     clearTimeout(musicProbeTimer);
     el.onloadedmetadata = null;
     el.onerror = null;
-    // 失败记 0：表示"这个容器拿不到时长"，下次打开面板不再反复试
-    track.duration = (Number.isFinite(val) && val > 0) ? Math.round(val * 10) / 10 : 0;
-    musicProbeBusy = false;
-    musicSave();
-    musicUpdateRowDurations();
-    setTimeout(musicProbeMissing, 80);   // 错开一点，别和播放抢带宽
+    done(val);
   };
   el.onloadedmetadata = () => finish(el.duration);
   el.onerror = () => finish(null);
   musicProbeTimer = setTimeout(() => finish(null), 8000);
-  el.src = musicUrlOf(track);
+  el.src = fileUrl({ path: track.path, rootIndex: track.rootIndex });
   el.load();
+}
+
+// 服务端探测：一次请求拿到时长 + 音频编码 + 是否值得抽音轨（use/estBytes/cached）
+async function musicProbeViaApi(track) {
+  const qs = new URLSearchParams({
+    root: String(track.rootIndex != null ? track.rootIndex : 0),
+    path: track.path,
+  });
+  const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+  const timer = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (err) { /* ignore */ } }, 8000);
+  try {
+    const r = await fetch('/local/api/music/probe?' + qs.toString(), ctl ? { signal: ctl.signal } : undefined);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (err) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function musicProbeMissing() {
+  if (musicProbeBusy) return;
+  // 视频还缺「是否只抽音轨」标记时也补一次（播放器已白拿时长的场景）
+  const track = musicTracks.find((t) => t.duration == null || (t.kind === 'video' && t.audioOnly == null));
+  if (!track) return;
+  musicProbeBusy = true;
+  const key = musicKeyOf(track);
+  const done = (info, dur) => {
+    // 探测期间列表可能被清空/删改，按 key 重新定位，避免写到已删除的对象上
+    const cur = musicTracks.find((t) => musicKeyOf(t) === key);
+    if (cur) {
+      const d = (info && Number.isFinite(info.duration)) ? info.duration : dur;
+      // 失败记 0：表示"这个容器拿不到时长"，下次打开面板不再反复试
+      cur.duration = (Number.isFinite(d) && d > 0) ? Math.round(d * 10) / 10 : 0;
+      if (cur.kind === 'video') cur.audioOnly = !!(info && info.use);
+      cur.cacheReady = (info && typeof info.cached === 'boolean') ? info.cached : null;
+      musicSave();
+    }
+    musicProbeBusy = false;
+    musicUpdateRowDurations();
+    musicRender();   // 刷新「仅音轨」标记
+    setTimeout(musicProbeMissing, 80);   // 错开一点，别和播放抢带宽
+  };
+  musicProbeViaApi(track).then((info) => {
+    if (info && info.ok) return done(info, info.duration);
+    musicProbeViaElement(track, (val) => done(null, val));
+  });
 }
 
 function musicLabel(t) {
@@ -3746,7 +3806,9 @@ function musicRender() {
       const nm = document.createElement('span');
       nm.className = 'mrow-name';
       nm.textContent = musicLabel(t);
-      nm.title = t.name;
+      nm.title = t.name + (t.kind === 'video' && t.audioOnly === true
+        ? '\n播放时只下载音轨（服务端已抽取），不会把整个视频读下来'
+        : '');
 
       const dur = document.createElement('span');
       dur.className = 'mrow-dur';
@@ -3762,7 +3824,16 @@ function musicRender() {
       del.onclick = (ev) => { ev.stopPropagation(); musicRemoveAt(i); };
 
       li.onclick = () => musicPlayAt(i);
-      li.append(idx, nm, dur, del);
+      li.append(idx, nm);
+      // 视频且服务端会单独抽音轨 → 打标记，说明播放不会整份下载
+      if (t.kind === 'video' && t.audioOnly === true) {
+        const tag = document.createElement('span');
+        tag.className = 'mrow-tag';
+        tag.textContent = '仅音轨';
+        tag.title = '播放时只下载音轨（服务端已抽取），不会把整个视频读下来';
+        li.appendChild(tag);
+      }
+      li.append(dur, del);
       musicListEl.appendChild(li);
     });
   }
@@ -3789,6 +3860,13 @@ function musicPlayAt(i, autoplay) {
   if (changed) {
     musicAudio.src = url;
     musicAudio.load();
+  }
+  // 视频首次播放前服务端要先抽音轨（十几秒的大片也通常几秒），先提示一下别以为卡住
+  musicPreparing = (t.kind === 'video' && t.cacheReady === false);
+  if (musicPreparing) {
+    $('music-hint').textContent = '正在提取音轨（首次播放需几秒，之后秒开）…';
+  } else if ($('music-hint').textContent.indexOf('正在提取音轨') === 0) {
+    $('music-hint').textContent = '';
   }
   musicSave();
   musicRender();
@@ -3836,6 +3914,8 @@ function musicAdd(e) {
     kind,
     rootIndex: (e.rootIndex != null ? e.rootIndex : currentRoot),
     duration: (Number.isFinite(pd) && pd > 0) ? Math.round(pd * 10) / 10 : null,
+    audioOnly: null,
+    cacheReady: null,
   };
   const key = musicKeyOf(track);
   const at = musicTracks.findIndex((t) => musicKeyOf(t) === key);
@@ -3979,6 +4059,8 @@ function musicAddMany(list) {
       kind: e.kind === 'video' ? 'video' : 'audio',
       rootIndex: (e.rootIndex != null ? e.rootIndex : currentRoot),
       duration: null,
+      audioOnly: null,
+      cacheReady: null,
     };
     if (musicTracks.some((t) => musicKeyOf(t) === musicKeyOf(track))) { dup++; return; }
     musicTracks.push(track);
@@ -4178,9 +4260,30 @@ musicAudio.addEventListener('loadedmetadata', () => {
 });
 musicAudio.addEventListener('durationchange', musicUpdateProgress);
 musicAudio.addEventListener('timeupdate', musicUpdateProgress);
+musicAudio.addEventListener('playing', () => {
+  // 真正开始出声了：清掉「正在提取音轨」的提示
+  if (musicPreparing) {
+    musicPreparing = false;
+    if ($('music-hint').textContent.indexOf('正在提取音轨') === 0) $('music-hint').textContent = '';
+  }
+});
 musicAudio.addEventListener('error', () => {
-  if (!musicAudio.getAttribute('src')) return;
+  const src = musicAudio.getAttribute('src');
+  if (!src) return;
   const t = musicTracks[musicIndex];
+  // 「只取音轨」接口失败（ffmpeg 抽不出来 / 产物损坏）→ 自动回退原文件，功能不退化
+  if (t && t.kind === 'video' && src.indexOf(MUSIC_AUDIO_API) === 0) {
+    t.audioOnly = false;
+    t.cacheReady = null;
+    musicSave();
+    musicPreparing = false;
+    $('music-hint').textContent = '音轨提取失败，已改播原文件（这次会读整个视频，流量大一些）';
+    musicAudio.src = fileUrl({ path: t.path, rootIndex: t.rootIndex });
+    musicAudio.load();
+    const p = musicAudio.play();
+    if (p && p.catch) p.catch(() => {});
+    return;
+  }
   $('music-hint').textContent = '这首歌播不了' + (t ? '（' + t.name + '）' : '') +
     '：多半是 mkv/flv 之类 <audio> 解不了的容器，先在播放器里转成 MP4/M4A 再加入。';
 });
@@ -4210,7 +4313,10 @@ musicLoad();
 musicRender();
 musicTimerSync();
 // 恢复上次选中的曲目地址，但等用户点播放（浏览器会拦自动播放）
-if (musicTracks[musicIndex]) musicAudio.src = musicUrlOf(musicTracks[musicIndex]);
+// 视频（只取音轨）故意不预载：那会先触发一次 ffmpeg 抽取，用户可能根本不播
+if (musicTracks[musicIndex] && musicTracks[musicIndex].kind !== 'video') {
+  musicAudio.src = musicUrlOf(musicTracks[musicIndex]);
+}
 
 // ============================================================
 // 启动

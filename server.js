@@ -814,49 +814,9 @@ function serveFile(req, res, url) {
 
   // 支持 Range 的文件（视频/音频/PDF）：处理 Range 请求
   if (supportsRange) {
-    const range = req.headers.range;
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Content-Type', mimeOf(name));
-    // no-transform：禁止 Cloudflare/nginx 等代理对该响应压缩（压缩会破坏 Range，导致全量下载）
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    // 打开方式：inline 让浏览器直接播放
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(name)}"`);
-
-    if (!range) {
-      // 无 Range：206 + 全量 Content-Range（flv.js / 浏览器据此确认支持分段）
-      // 注意：不能把 .flv 截断成小块返回——响应体一结束，flv.js 就当作文件结尾
-      //（症状：duration 只有零点几秒、播一下就停）
-      res.statusCode = 206;
-      res.setHeader('Content-Range', `bytes 0-${fileSize - 1}/${fileSize}`);
-      res.setHeader('Content-Length', fileSize);
-      pipeFile(res, full);
-      return;
-    }
-
-    // 解析 bytes=start-end
-    const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-    if (!m) {
-      res.statusCode = 416;
-      res.setHeader('Content-Range', `bytes */${fileSize}`);
-      res.end();
-      return;
-    }
-    let start = m[1] === '' ? 0 : parseInt(m[1], 10);
-    let end = m[2] === '' ? fileSize - 1 : parseInt(m[2], 10);
-    if (isNaN(start) || isNaN(end) || start < 0 || start >= fileSize) {
-      res.statusCode = 416;
-      res.setHeader('Content-Range', `bytes */${fileSize}`);
-      res.end();
-      return;
-    }
-    end = Math.min(end, fileSize - 1);
-    const chunkSize = end - start + 1;
-
-    res.statusCode = 206;
-    res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
-    res.setHeader('Content-Length', chunkSize);
-    pipeFile(res, full, { start, end, highWaterMark: 256 * 1024 });
-    return;
+    // 分片逻辑见 serveByteRange（音乐台音轨接口复用同一套实现）
+    return serveByteRange(req, res, full, mimeOf(name),
+      `inline; filename="${encodeURIComponent(name)}"`, 'no-cache, no-transform');
   }
 
   // 非媒体文件：inline（PDF/图片）或 attachment（其他）
@@ -868,6 +828,352 @@ function serveFile(req, res, url) {
   res.setHeader('Content-Length', fileSize);
   res.setHeader('Content-Disposition', disposition);
   pipeFile(res, full);
+}
+
+// ============================================================
+// 字节分片（Range 206）：/file 与音乐台音轨接口共用
+//   · 无 Range → 206 + 全量 Content-Range（flv.js / 浏览器据此确认支持分段）
+//   · 有 Range → 206 局部；范围非法 → 416
+//   · HEAD     → 200 只回头部
+// ============================================================
+function serveByteRange(req, res, full, contentType, disposition, cacheControl) {
+  let stat;
+  try { stat = statCached(full); }
+  catch (e) { return sendJson(res, 404, { error: '文件不存在' }); }
+  const fileSize = stat.size;
+
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Type', contentType);
+  // no-transform：禁止 Cloudflare/nginx 等代理对该响应压缩（压缩会破坏 Range，导致全量下载）
+  if (cacheControl) res.setHeader('Cache-Control', cacheControl);
+  // 打开方式：inline 让浏览器直接播放
+  res.setHeader('Content-Disposition', disposition);
+
+  if (req.method === 'HEAD') {
+    res.statusCode = 200;
+    res.setHeader('Content-Length', fileSize);
+    res.end();
+    return;
+  }
+
+  const range = req.headers.range;
+  if (!range) {
+    // 注意：不能把 .flv 截断成小块返回——响应体一结束，flv.js 就当作文件结尾
+    //（症状：duration 只有零点几秒、播一下就停）
+    res.statusCode = 206;
+    res.setHeader('Content-Range', `bytes 0-${fileSize - 1}/${fileSize}`);
+    res.setHeader('Content-Length', fileSize);
+    pipeFile(res, full);
+    return;
+  }
+
+  // 解析 bytes=start-end
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  if (!m) {
+    res.statusCode = 416;
+    res.setHeader('Content-Range', `bytes */${fileSize}`);
+    res.end();
+    return;
+  }
+  let start = m[1] === '' ? 0 : parseInt(m[1], 10);
+  let end = m[2] === '' ? fileSize - 1 : parseInt(m[2], 10);
+  if (isNaN(start) || isNaN(end) || start < 0 || start >= fileSize) {
+    res.statusCode = 416;
+    res.setHeader('Content-Range', `bytes */${fileSize}`);
+    res.end();
+    return;
+  }
+  end = Math.min(end, fileSize - 1);
+  const chunkSize = end - start + 1;
+
+  res.statusCode = 206;
+  res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+  res.setHeader('Content-Length', chunkSize);
+  pipeFile(res, full, { start, end, highWaterMark: 256 * 1024 });
+}
+
+// ============================================================
+// 音乐台「只取音轨」：mp4 等视频容器的音频/视频样本在 mdat 里交错存放，
+//   <audio> 虽然只解音轨，也得顺着字节流读到最后一个音频样本（中间夹着的
+//   视频数据一并读下来），流量 ≈ 整个文件。这里用 ffmpeg 把音轨抽成独立的
+//   m4a/mp3 落缓存，音乐台改播产物 → 流量降到音轨大小（100MB 视频常 5~10MB）。
+//   · 能 -c:a copy 就只换容器（无损、秒级）；否则转 AAC 128k
+//   · 源文件太小 / 省不了多少 / 探测失败 / 抽取失败 → 回退原文件，功能不退化
+// ============================================================
+const AUDIO_CACHE_CFG = CONFIG.audioCache || {};
+const AUDIO_CACHE_ENABLED = AUDIO_CACHE_CFG.enabled !== false;
+const AUDIO_CACHE_DIR = AUDIO_CACHE_CFG.dir
+  ? path.resolve(__dirname, AUDIO_CACHE_CFG.dir)
+  : path.join(__dirname, 'data', 'audio-cache');
+const AUDIO_CACHE_MAX_BYTES = Math.max(64, Number(AUDIO_CACHE_CFG.maxMB) || 2048) * 1024 * 1024;
+const AUDIO_MIN_SRC_BYTES = Math.max(0, Number(AUDIO_CACHE_CFG.minSrcMB) || 8) * 1024 * 1024;
+const AUDIO_MAX_RATIO = Math.min(1, Math.max(0.1, Number(AUDIO_CACHE_CFG.maxAudioRatio) || 0.7));
+const AUDIO_TARGET_BITRATE = 128000;   // 需要转码时的目标码率（bps）
+const AUDIO_MIME = { '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg' };
+
+const audioProbeMemo = new Map();    // `${full}|${size}|${mtimeMs}` → 探测结果
+const AUDIO_PROBE_MEMO_MAX = 2000;
+const audioExtractJobs = new Map();  // 产物路径 → Promise（同一文件并发只抽一次）
+let audioSweepAt = 0;
+
+// ffprobe 一次性读取：是否含音轨、音频编码/码率、容器、时长（promise 化）
+function probeMediaInfo(full) {
+  return new Promise((resolve) => {
+    try {
+      execFile(FFPROBE_PATH, [
+        '-v', 'error',
+        '-show_entries', 'stream=codec_type,codec_name,bit_rate,duration',
+        '-show_entries', 'format=format_name,duration,bit_rate',
+        '-of', 'json', full,
+      ], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+        if (err) return resolve(null);
+        try {
+          const j = JSON.parse(String(stdout));
+          const streams = j.streams || [];
+          const a = streams.find((s) => s.codec_type === 'audio');
+          const durOf = (s) => {
+            const v = parseFloat((s && s.duration) || '0');
+            return Number.isFinite(v) && v > 0 ? v : 0;
+          };
+          const streamMax = streams.reduce((mx, s) => Math.max(mx, durOf(s)), 0);
+          const fmtDur = parseFloat((j.format && j.format.duration) || '0');
+          const aBr = parseInt((a && a.bit_rate) || '0', 10);
+          const fBr = parseInt((j.format && j.format.bit_rate) || '0', 10);
+          const dur = (Number.isFinite(fmtDur) && fmtDur > 0) ? fmtDur : streamMax;
+          resolve({
+            hasAudio: !!a,
+            audioCodec: ((a && a.codec_name) || '').toLowerCase() || null,
+            format: String((j.format && j.format.format_name) || '').split(',')[0].trim().toLowerCase() || null,
+            duration: Number.isFinite(dur) && dur > 0 ? dur : 0,
+            audioBitrate: aBr > 0 ? aBr : (fBr > 0 ? fBr : 0),
+          });
+        } catch (e) { resolve(null); }
+      });
+    } catch (e) { resolve(null); }   // spawn 被系统/权限拦截（EPERM 等）→ 当作探测失败
+  });
+}
+
+// 探测结果按「路径 + 大小 + mtime」记忆，避免每次请求都 spawn 一次 ffprobe
+const audioProbeInflight = new Map();   // key → Promise（播放与探测并发时只跑一次 ffprobe）
+function probeMediaCached(full, st) {
+  const key = `${full}|${st.size}|${st.mtimeMs || 0}`;
+  const hit = audioProbeMemo.get(key);
+  if (hit) return Promise.resolve(hit);
+  const running = audioProbeInflight.get(key);
+  if (running) return running;
+  const job = probeMediaInfo(full).then((info) => {
+    audioProbeInflight.delete(key);
+    if (info) {
+      audioProbeMemo.set(key, info);
+      if (audioProbeMemo.size > AUDIO_PROBE_MEMO_MAX) {
+        audioProbeMemo.delete(audioProbeMemo.keys().next().value);
+      }
+    }
+    return info;
+  }, (err) => {
+    audioProbeInflight.delete(key);
+    return null;
+  });
+  audioProbeInflight.set(key, job);
+  return job;
+}
+
+// 是否值得抽音轨、抽成什么容器（copy / aac）
+function audioPlanOf(info, srcBytes) {
+  if (!info) return { use: false, reason: 'probe-failed', audioCodec: null, duration: 0, estBytes: 0 };
+  if (!info.hasAudio || !info.audioCodec) {
+    return { use: false, reason: 'no-audio', audioCodec: null, duration: info.duration, estBytes: 0 };
+  }
+  const codec = info.audioCodec;
+  const copy = codec === 'aac' || codec === 'mp3';
+  const outExt = copy ? (codec === 'mp3' ? '.mp3' : '.m4a') : '.m4a';
+  const bytesPerSec = copy ? (info.audioBitrate || 0) / 8 : AUDIO_TARGET_BITRATE / 8;
+  const estBytes = (info.duration > 0 && bytesPerSec > 0) ? Math.round(bytesPerSec * info.duration) : 0;
+  let use = AUDIO_CACHE_ENABLED;
+  let reason = use ? 'ok' : 'disabled';
+  if (use && srcBytes < AUDIO_MIN_SRC_BYTES) { use = false; reason = 'src-too-small'; }
+  if (use && estBytes > 0 && estBytes > srcBytes * AUDIO_MAX_RATIO) { use = false; reason = 'no-gain'; }
+  return {
+    use, reason,
+    mode: copy ? 'copy' : 'aac',
+    outExt,
+    audioCodec: codec,
+    duration: info.duration,
+    audioBitrate: info.audioBitrate || 0,
+    srcBytes,
+    estBytes,
+  };
+}
+
+// 缓存文件名用内容指纹（路径+大小+mtime+参数），中文/空格/超长文件名都不参与路径
+function audioCachePathOf(full, st, plan) {
+  const hash = require('crypto').createHash('sha1')
+    .update(`${full}|${st.size}|${st.mtimeMs || 0}|${plan.mode}|${plan.outExt}`)
+    .digest('hex');
+  return path.join(AUDIO_CACHE_DIR, hash + plan.outExt);
+}
+
+function existingAudioCache(p) {
+  try {
+    const s = fs.statSync(p);
+    return s.isFile() && s.size > 1024 ? s : null;
+  } catch (e) { return null; }
+}
+
+// 抽音轨：先写 .part，成功后 rename（原子落盘，Range 永远读不到半截文件）
+function extractAudioTrack(full, plan, dst) {
+  const part = dst + '.part';
+  const args = ['-hide_banner', '-v', 'error', '-y', '-i', full,
+    '-map', '0:a:0', '-vn', '-sn', '-dn'];
+  if (plan.mode === 'copy') args.push('-c:a', 'copy');
+  else args.push('-c:a', 'aac', '-b:a', '128k');
+  // 只含音轨的 m4a 也让 moov 前置：<audio> 一次 Range 就能拿到时长，秒开
+  if (plan.outExt === '.m4a') args.push('-movflags', '+faststart');
+  args.push('-f', plan.outExt === '.mp3' ? 'mp3' : 'mp4', part);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok, error) => {
+      if (settled) return;
+      settled = true;
+      try { fs.unlinkSync(part); } catch (e) { /* 已 rename 或从未生成，忽略 */ }
+      resolve(ok ? { ok: true, path: dst } : { ok: false, error: error || '抽取失败' });
+    };
+    let proc;
+    try {
+      proc = spawn(FFMPEG_PATH, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (e) { return finish(false, String((e && e.message) || e)); }
+    let errText = '';
+    proc.stderr.on('data', (chunk) => { if (errText.length < 8192) errText += chunk.toString(); });
+    const timer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch (e) { /* ignore */ }
+      finish(false, '抽取超时');
+    }, 180000);
+    proc.on('error', (e) => { clearTimeout(timer); finish(false, String((e && e.message) || e)); });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) return finish(false, errText.trim() || ('ffmpeg 退出码 ' + code));
+      let s;
+      try { s = fs.statSync(part); } catch (e) { return finish(false, '产物不存在'); }
+      if (!s.size || s.size < 1024) return finish(false, '产物过小');
+      try { fs.renameSync(part, dst); } catch (e) { return finish(false, String(e.message)); }
+      finish(true);
+    });
+  });
+}
+
+// 缓存容量兜底：超过 maxMB 时按 mtime 从旧到新删（最多每 5 分钟扫一次）
+function sweepAudioCache(force) {
+  const now = Date.now();
+  if (!force && now - audioSweepAt < 5 * 60 * 1000) return;
+  audioSweepAt = now;
+  let names;
+  try { names = fs.readdirSync(AUDIO_CACHE_DIR); } catch (e) { return; }
+  const items = [];
+  let total = 0;
+  for (const n of names) {
+    if (n.endsWith('.part')) continue;
+    let s;
+    try { s = fs.statSync(path.join(AUDIO_CACHE_DIR, n)); } catch (e) { continue; }
+    items.push({ n, size: s.size, mtime: s.mtimeMs || 0 });
+    total += s.size;
+  }
+  if (total <= AUDIO_CACHE_MAX_BYTES) return;
+  items.sort((a, b) => a.mtime - b.mtime);
+  for (const it of items) {
+    if (total <= AUDIO_CACHE_MAX_BYTES) break;
+    try { fs.unlinkSync(path.join(AUDIO_CACHE_DIR, it.n)); total -= it.size; } catch (e) { /* ignore */ }
+  }
+  console.log(`🧹 音轨缓存超限，已清理到 ${(total / 1048576).toFixed(1)}MB`);
+}
+
+// 单飞：同一文件的并发请求只抽一次
+function ensureAudioCache(full, st, plan) {
+  const dst = audioCachePathOf(full, st, plan);
+  const cached = existingAudioCache(dst);
+  if (cached) return Promise.resolve({ ok: true, path: dst, size: cached.size, hit: true });
+
+  const running = audioExtractJobs.get(dst);
+  if (running) return running;
+
+  try { fs.mkdirSync(AUDIO_CACHE_DIR, { recursive: true }); }
+  catch (e) { return Promise.resolve({ ok: false, error: '创建缓存目录失败: ' + e.message }); }
+
+  const job = extractAudioTrack(full, plan, dst).then((r) => {
+    audioExtractJobs.delete(dst);
+    if (r.ok) {
+      console.log(`🎵 已抽取音轨: ${path.basename(full)}` +
+        `（约 ${(plan.estBytes / 1048576).toFixed(1)}MB / 原片 ${(st.size / 1048576).toFixed(1)}MB）`);
+      sweepAudioCache();
+    } else {
+      console.warn(`⚠️  抽取音轨失败，回退原文件: ${path.basename(full)} — ${r.error}`);
+    }
+    return r;
+  });
+  audioExtractJobs.set(dst, job);
+  return job;
+}
+
+// 音轨接口与探测接口共用的目标解析
+function resolveMusicTarget(url) {
+  const rootIndex = parseInt(url.searchParams.get('root') || '0', 10);
+  const root = CONFIG.roots[rootIndex];
+  if (!root) return { error: `无效的 root 索引: ${rootIndex}`, status: 400 };
+  const rel = url.searchParams.get('path') || '';
+  const resolved = resolveWithinRoot(root, rel);
+  if (!resolved.ok) return { error: resolved.error, status: resolved.status };
+  let st;
+  try { st = fs.statSync(resolved.full); }
+  catch (e) { return { error: '文件不存在', status: 404 }; }
+  if (st.isDirectory()) return { error: '这是文件夹，不能播放', status: 400 };
+  return { full: resolved.full, st, name: path.basename(resolved.full) };
+}
+
+// GET /api/music/probe?root=&path=
+//   返回时长、音频编码、是否值得抽音轨（use）、预计产物大小，供音乐台显示与标记
+async function apiMusicProbe(req, res, url) {
+  const target = resolveMusicTarget(url);
+  if (target.error) return sendJson(res, target.status, { error: target.error });
+  const { full, st } = target;
+  const info = await probeMediaCached(full, st);
+  const plan = audioPlanOf(info, st.size);
+  sendJson(res, 200, {
+    ok: true,
+    duration: info ? info.duration : 0,
+    audioCodec: plan.audioCodec,
+    format: info ? info.format : null,
+    srcBytes: st.size,
+    estBytes: plan.estBytes || 0,
+    use: !!plan.use,
+    reason: plan.reason,
+    ext: plan.outExt || null,
+    cached: plan.use ? !!existingAudioCache(audioCachePathOf(full, st, plan)) : false,
+  });
+}
+
+// GET /api/music/audio?root=&path=
+//   音乐台专用播放地址：有音轨且值得抽 → 返回抽取后的 m4a/mp3（Range 分片）；
+//   否则直接回退原文件（等同 /file 的 Range 行为），前端无需特判
+async function apiMusicAudio(req, res, url) {
+  const target = resolveMusicTarget(url);
+  if (target.error) {
+    if (req.method === 'HEAD') { res.statusCode = target.status; res.end(); return; }
+    return sendJson(res, target.status, { error: target.error });
+  }
+  const { full, st, name } = target;
+  const serveOriginal = () => serveByteRange(req, res, full, mimeOf(name),
+    `inline; filename="${encodeURIComponent(name)}"`, 'no-cache, no-transform');
+
+  const info = await probeMediaCached(full, st);
+  const plan = audioPlanOf(info, st.size);
+  if (!plan.use) return serveOriginal();
+
+  const got = await ensureAudioCache(full, st, plan);
+  if (!got.ok) return serveOriginal();
+
+  const outName = 'music' + plan.outExt;
+  return serveByteRange(req, res, got.path, AUDIO_MIME[plan.outExt] || 'audio/mp4',
+    `inline; filename="${encodeURIComponent(outName)}"`, 'no-cache, no-transform');
 }
 
 // ============================================================
@@ -1762,6 +2068,17 @@ const server = http.createServer((req, res) => {
       apiSearchStream(req, res, url);
     } else if (p === '/file') {
       serveFile(req, res, url);
+    } else if (p === '/api/music/audio') {
+      // 音乐台专用播放地址：优先返回「只含音轨」的缓存产物，失败回退原文件
+      apiMusicAudio(req, res, url).catch((err) => {
+        if (!res.headersSent) sendJson(res, 500, { error: String((err && err.message) || err) });
+        else res.destroy();
+      });
+    } else if (p === '/api/music/probe') {
+      // 音乐台时长/音轨探测（ffprobe，一次请求顶掉前端拉元数据的 Range 请求）
+      apiMusicProbe(req, res, url).catch((err) => {
+        if (!res.headersSent) sendJson(res, 500, { error: String((err && err.message) || err) });
+      });
     } else if (p === '/api/transcode') {
       apiTranscode(req, res, url);
     } else if (p === '/api/transcode-cancel') {
@@ -1831,6 +2148,20 @@ ${CONFIG.roots.map((r, i) => `    [${i}] ${r.name} → ${r.path}`).join('\n')}
   视频/音频 → 在线播放    PDF → 在线查看    其他 → 下载
 ==================================================
   `);
+
+  // ffprobe 预热：Windows 首次 spawn 可能被杀软扫描拖到十几秒，
+  // 提前拉一次，免得音乐台第一次探测/播放白等
+  if (AUDIO_CACHE_ENABLED) {
+    const t0 = Date.now();
+    try {
+      execFile(FFPROBE_PATH, ['-version'], { timeout: 30000 }, (err) => {
+        if (err) console.warn(`⚠️  ffprobe 不可用（音乐台「只取音轨」将回退原文件）：${err.message}`);
+        else console.log(`🎧 ffprobe 预热完成（${Date.now() - t0}ms），音乐台可只拉音轨`);
+      });
+    } catch (e) {
+      console.warn(`⚠️  ffprobe 无法启动（音乐台「只取音轨」将回退原文件）：${e.message}`);
+    }
+  }
 });
 
 // ============================================================
